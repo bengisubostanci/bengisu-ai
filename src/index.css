@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+@theme {
+  --color-terapiNavy: #1B2A4A;
+  --color-terapiLavender: #7E84C5;
+  --color-terapiTurquoise: #64C4B6;
+  --color-terapiMint: #A3E4D7;
+  --color-terapiBg: #F8F9FA;
+}
