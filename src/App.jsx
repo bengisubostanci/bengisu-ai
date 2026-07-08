@@ -8,9 +8,32 @@ import {
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 
+const MOCK_THERAPISTS = [
+  { id: 1, name: 'Uzm. Psk. Bengisu Bostancı', specialties: ['Anksiyete', 'Panik Bozukluk', 'OKB', 'Depresyon'], approach: 'BDT (Bilişsel Davranışçı Terapi)', gender: 'Kadın', fee: 1200, rating: 4.9, reviewCount: 48, sessionCount: 320, bio: 'Kırıkkale Üniversitesi altyapısıyla klinik psikolojiyi harmanlayan, yapay zeka destekli BDT uzmanı.', available: true, nextSlot: 'Yarın 14:00' },
+  { id: 2, name: 'Dr. Psk. Mehmet Kaya', specialties: ['Depresyon', 'Travma', 'TSSB', 'Anksiyete'], approach: 'EMDR & Travma Odaklı Terapi', gender: 'Erkek', fee: 1500, rating: 4.7, reviewCount: 63, sessionCount: 480, bio: 'EMDR sertifikalı, travma ve TSSB alanında uzmanlaşmış. 8 yıllık klinik deneyim.', available: true, nextSlot: 'Bugün 16:00' },
+  { id: 3, name: 'Psk. Selin Arslan', specialties: ['İlişki Sorunları', 'Çift Terapisi', 'Aile İçi Sorunlar'], approach: 'Sistem Terapisi & Çift Terapisi', gender: 'Kadın', fee: 900, rating: 4.8, reviewCount: 92, sessionCount: 670, bio: 'Çift ve aile terapisinde 10 yıllık deneyim. İlişki dinamikleri ve iletişim odaklı çalışır.', available: true, nextSlot: 'Pazartesi 11:00' },
+  { id: 4, name: 'Uzm. Psk. Ahmet Yılmaz', specialties: ['Kişisel Gelişim', 'Kariyer Stresi', 'Öfke Yönetimi'], approach: 'Kabul ve Kararlılık Terapisi (ACT)', gender: 'Erkek', fee: 1100, rating: 4.6, reviewCount: 37, sessionCount: 215, bio: 'ACT ve mindfulness temelli yaklaşımlarla değerlere uygun yaşam sürmene destek olur.', available: false, nextSlot: '15 Temmuz 10:00' },
+  { id: 5, name: 'Psk. Zeynep Demir', specialties: ['Uyku Sorunları', 'Anksiyete', 'Depresyon', 'Kişisel Gelişim'], approach: 'BDT & Mindfulness', gender: 'Kadın', fee: 800, rating: 4.9, reviewCount: 115, sessionCount: 890, bio: 'Uyku bozuklukları ve kaygı yönetiminde uzman. Mindfulness tabanlı müdahaleler uygular.', available: true, nextSlot: 'Yarın 10:00' },
+];
+
+const QUIZ_QUESTIONS = [
+  { id: 'topics', type: 'multi', question: 'Hangi konularda destek almak istiyorsun?', subtitle: 'Birden fazla seçebilirsin', options: ['Anksiyete / Panik', 'Depresyon', 'İlişki Sorunları', 'Travma / TSSB', 'Öfke Yönetimi', 'Uyku Sorunları', 'Kişisel Gelişim', 'Aile İçi Sorunlar'] },
+  { id: 'experience', type: 'single', question: 'Daha önce terapi deneyimin var mı?', options: ['Hayır, ilk kez', 'Evet, az deneyimim var', 'Evet, düzenli terapi aldım'] },
+  { id: 'sessionType', type: 'single', question: 'Nasıl bir seans düşünüyorsun?', options: ['Bireysel Terapi', 'Çift Terapisi', 'Aile Terapisi'] },
+  { id: 'gender', type: 'single', question: 'Terapist cinsiyet tercihin var mı?', options: ['Kadın Terapist', 'Erkek Terapist', 'Fark Etmez'] },
+  { id: 'budget', type: 'single', question: 'Seans başına bütçen ne kadar?', options: ['500 - 900 TL', '900 - 1200 TL', '1200 TL ve üzeri', 'Fark etmez'] },
+];
+
+
 export default function App() {
-  const [userRole, setUserRole] = useState('therapist');
-  const [currentPage, setCurrentPage] = useState('home');
+  const [userRole, setUserRole] = useState(() => localStorage.getItem('userRole') || 'therapist');
+  const [currentPage, setCurrentPage] = useState(() => {
+    const savedRole = localStorage.getItem('userRole');
+    const savedPage = localStorage.getItem('currentPage');
+    const RESTORABLE = ['dashboard', 'client_dashboard', 'therapist_profile', 'therapist_list'];
+    if (savedRole && RESTORABLE.includes(savedPage)) return savedPage;
+    return 'home';
+  });
   const [activeTab, setActiveTab] = useState('appointments');
   const [authUser, setAuthUser] = useState(null);
 
@@ -71,34 +94,54 @@ export default function App() {
   const [calMonth, setCalMonth] = useState(new Date().getMonth());
   const [calYear, setCalYear] = useState(new Date().getFullYear());
   const [calSelectedDate, setCalSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+  const [paymentModal, setPaymentModal] = useState(null);
+  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [settingsTab, setSettingsTab] = useState('profile');
+  const [selectedPackage, setSelectedPackage] = useState(null);
+  const [selectedBookingDate, setSelectedBookingDate] = useState('');
+  const [selectedBookingTime, setSelectedBookingTime] = useState('');
+  const [showTimeModal, setShowTimeModal] = useState(false);
+  const [bookingWeekOffset, setBookingWeekOffset] = useState(0);
+  const [checkoutDiscountCode, setCheckoutDiscountCode] = useState('');
+  const [checkoutAgreed, setCheckoutAgreed] = useState(false);
+  const [checkoutPaymentType, setCheckoutPaymentType] = useState('card');
+  const [bioOpen, setBioOpen] = useState(false);
+  const [quizStep, setQuizStep] = useState(0);
+  const [quizAnswers, setQuizAnswers] = useState({ topics: [], experience: '', sessionType: '', gender: '', budget: '' });
+  const [therapistFilter, setTherapistFilter] = useState({ specialty: '', gender: '', budget: '' });
+  const [selectedListTherapist, setSelectedListTherapist] = useState(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) {
         setAuthUser(session.user);
         const savedRole = localStorage.getItem('userRole');
-        if (savedRole) {
-          setUserRole(savedRole);
-          setCurrentPage(savedRole === 'therapist' ? 'dashboard' : 'client_dashboard');
-        } else {
+        if (!savedRole) {
           setCurrentPage('role_select');
         }
+        // currentPage zaten useState lazy initializer'dan doğru şekilde yüklendi
+      } else {
+        // Geçerli session yok — temizle ve anasayfaya gönder
+        localStorage.removeItem('userRole');
+        localStorage.removeItem('currentPage');
+        setCurrentPage('home');
       }
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_IN' && session?.user) {
+      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session?.user) {
         setAuthUser(session.user);
         const savedRole = localStorage.getItem('userRole');
         if (savedRole) {
           setUserRole(savedRole);
-          setCurrentPage(savedRole === 'therapist' ? 'dashboard' : 'client_dashboard');
+          // currentPage zaten doğru yüklendi, değiştirme
         } else {
           setCurrentPage('role_select');
         }
       } else if (event === 'SIGNED_OUT') {
         setAuthUser(null);
         localStorage.removeItem('userRole');
+        localStorage.removeItem('currentPage');
         setCurrentPage('home');
       }
     });
@@ -114,12 +157,23 @@ export default function App() {
 
   const handleSignOut = async () => {
     localStorage.removeItem('userRole');
+    localStorage.removeItem('currentPage');
     await supabase.auth.signOut();
   };
+
+  // Refresh sonrası geri yüklenebilecek sayfalar
+  const RESTORABLE_PAGES = ['dashboard', 'client_dashboard', 'therapist_profile', 'therapist_list'];
 
   const navigateTo = (page, tab = activeTab) => {
     setCurrentPage(page);
     setActiveTab(tab);
+    if (RESTORABLE_PAGES.includes(page)) {
+      localStorage.setItem('currentPage', page);
+    } else {
+      // checkout, hud gibi geçici sayfaları kaydetme
+      const fallback = localStorage.getItem('userRole') === 'therapist' ? 'dashboard' : 'client_dashboard';
+      localStorage.setItem('currentPage', fallback);
+    }
     window.history.pushState({ page, tab }, "", "");
   };
 
@@ -407,6 +461,59 @@ export default function App() {
       }
     } catch (e) {}
     setBookingLoading(false);
+  };
+
+  const checkoutBooking = async () => {
+    if (!checkoutAgreed || !selectedBookingDate || !selectedBookingTime || !selectedPackage) return;
+    setBookingLoading(true);
+    try {
+      const { error } = await supabase.from('appointments').insert([{
+        patient_name: 'Canan Öz',
+        therapist_id: therapistProfile.title,
+        date: selectedBookingDate,
+        time: selectedBookingTime,
+        notes: selectedPackage.label,
+        status: 'confirmed',
+        payment_status: 'paid'
+      }]);
+      if (!error) {
+        await loadAppointments();
+        setSelectedPackage(null);
+        setSelectedBookingDate('');
+        setSelectedBookingTime('');
+        setCheckoutAgreed(false);
+        setCheckoutDiscountCode('');
+        setClientTab('calendar');
+        navigateTo('client_dashboard');
+      }
+    } catch (e) {}
+    setBookingLoading(false);
+  };
+
+  const canCancelAppointment = (apt) => {
+    if (apt.status === 'cancelled') return false;
+    const aptDateTime = new Date(`${apt.date}T${apt.time}:00`);
+    const hoursUntil = (aptDateTime - new Date()) / (1000 * 60 * 60);
+    return hoursUntil > 24;
+  };
+
+  const cancelAppointment = async (id) => {
+    if (!window.confirm('Randevuyu iptal etmek istediğinize emin misiniz?')) return;
+    const { error } = await supabase.from('appointments').update({ status: 'cancelled' }).eq('id', id);
+    if (error) alert('İptal işlemi başarısız: ' + error.message);
+    else await loadAppointments();
+  };
+
+  const completePayment = async (id) => {
+    setPaymentLoading(true);
+    const { error } = await supabase.from('appointments').update({ payment_status: 'paid' }).eq('id', id);
+    if (error) {
+      alert('Ödeme kaydedilemedi: ' + error.message);
+    } else {
+      await loadAppointments();
+      setPaymentModal(null);
+    }
+    setPaymentLoading(false);
   };
 
   const updateAppointmentStatus = async (id, status) => {
@@ -829,7 +936,17 @@ export default function App() {
               </div>
             </button>
             <button
-              onClick={() => { localStorage.setItem('userRole', 'client'); setUserRole('client'); navigateTo('client_dashboard'); }}
+              onClick={() => {
+                localStorage.setItem('userRole', 'client');
+                setUserRole('client');
+                if (localStorage.getItem('hasSeenQuiz')) {
+                  navigateTo('client_dashboard');
+                } else {
+                  setQuizStep(0);
+                  setQuizAnswers({ topics: [], experience: '', sessionType: '', gender: '', budget: '' });
+                  navigateTo('onboarding_quiz');
+                }
+              }}
               className="p-6 border-2 border-slate-200 hover:border-violet-400 bg-white hover:bg-violet-50/40 rounded-2xl flex flex-col items-center gap-3 transition-all group"
             >
               <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-violet-600 to-purple-600 flex items-center justify-center text-white shadow-lg group-hover:scale-105 transition-transform">
@@ -851,10 +968,12 @@ export default function App() {
 
   // --- TERAPİST DASHBOARD PANELİ ---
   if (currentPage === 'dashboard') {
+    const paidAppointments = appointments.filter(a => a.payment_status === 'paid');
+    const totalIncome = paidAppointments.length * Number(therapistProfile.sessionFee || 0);
     const stats = [
       { label: "Aktif Danışan", value: activePatients.length, icon: Users, color: "bg-indigo-50 text-indigo-600 border-indigo-100" },
       { label: "Bugünkü Seans", value: 1, icon: Calendar, color: "bg-amber-50 text-amber-600 border-amber-100" },
-      { label: "Aylık Gelir", value: "6.000 TL", icon: DollarSign, color: "bg-emerald-50 text-emerald-600 border-emerald-100" },
+      { label: "Toplam Gelir", value: `${totalIncome.toLocaleString('tr-TR')} TL`, icon: DollarSign, color: "bg-emerald-50 text-emerald-600 border-emerald-100" },
     ];
 
     return (
@@ -1043,15 +1162,23 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* Onaylı randevular */}
+                  {/* Onaylı randevular + Gelir özeti */}
                   <div className="space-y-3">
-                    <h3 className="text-base font-extrabold text-slate-700 flex items-center gap-2">
-                      <CheckCircle className="w-4 h-4 text-emerald-500" />
-                      Onaylı Randevular
-                      {confirmed.length > 0 && (
-                        <span className="text-xs font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">{confirmed.length}</span>
-                      )}
-                    </h3>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-base font-extrabold text-slate-700 flex items-center gap-2">
+                        <CheckCircle className="w-4 h-4 text-emerald-500" />
+                        Onaylı Randevular
+                        {confirmed.length > 0 && (
+                          <span className="text-xs font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">{confirmed.length}</span>
+                        )}
+                      </h3>
+                      <div className="text-right">
+                        <p className="text-xs text-slate-400">Tahsil edilen</p>
+                        <p className="text-sm font-black text-emerald-600">
+                          {(confirmed.filter(a => a.payment_status === 'paid').length * Number(therapistProfile.sessionFee || 0)).toLocaleString('tr-TR')} TL
+                        </p>
+                      </div>
+                    </div>
 
                     {confirmed.length === 0 ? (
                       <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-400 text-sm">
@@ -1074,9 +1201,20 @@ export default function App() {
                                 </div>
                               </div>
                             </div>
-                            <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${statusBadge(apt.status)}`}>
-                              {statusLabel(apt.status)}
-                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {apt.payment_status === 'paid' ? (
+                                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                                  <DollarSign className="w-3 h-3" /> Ödendi
+                                </span>
+                              ) : (
+                                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                                  Ödeme Bekleniyor
+                                </span>
+                              )}
+                              <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${statusBadge(apt.status)}`}>
+                                {statusLabel(apt.status)}
+                              </span>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1225,7 +1363,7 @@ export default function App() {
             {navItems.map(item => (
               <button
                 key={item.key}
-                onClick={() => setClientTab(item.key)}
+                onClick={() => item.key === 'appointments' ? navigateTo('therapist_list') : setClientTab(item.key)}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all ${
                   clientTab === item.key
                     ? 'bg-violet-50 text-violet-700'
@@ -1360,10 +1498,10 @@ export default function App() {
                     <div className="flex justify-between"><span className="text-slate-400">Puan</span><span className="font-bold text-amber-500">★ {therapistProfile.rating}</span></div>
                   </div>
                   <button
-                    onClick={() => setClientTab('appointments')}
+                    onClick={() => navigateTo('therapist_list')}
                     className="w-full bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold py-2.5 rounded-xl transition-all"
                   >
-                    Randevu Al
+                    Terapist Bul
                   </button>
                 </div>
               </div>
@@ -1504,12 +1642,36 @@ export default function App() {
                           <p className="text-xs text-slate-500 font-medium">{therapistProfile.title}</p>
                           {apt.notes && <p className="text-xs text-slate-400 mt-1 italic">"{apt.notes}"</p>}
                           {apt.status === 'confirmed' && (
-                            <button
-                              onClick={() => handleSeansOdasıBaslat(1)}
-                              className="mt-3 w-full bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5"
-                            >
-                              <Video className="w-3.5 h-3.5" /> Seansa Bağlan
-                            </button>
+                            <div className="mt-3 space-y-2">
+                              {apt.payment_status !== 'paid' ? (
+                                <button
+                                  onClick={() => setPaymentModal(apt.id)}
+                                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5"
+                                >
+                                  <DollarSign className="w-3.5 h-3.5" /> Ödeme Yap — {therapistProfile.sessionFee} TL
+                                </button>
+                              ) : (
+                                <div className="flex items-center justify-center gap-1.5 text-xs text-emerald-600 font-bold py-1">
+                                  <CheckCircle className="w-3.5 h-3.5" /> Ödeme Tamamlandı
+                                </div>
+                              )}
+                              <button
+                                onClick={() => handleSeansOdasıBaslat(1)}
+                                className="w-full bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold py-2.5 rounded-xl transition-all flex items-center justify-center gap-1.5"
+                              >
+                                <Video className="w-3.5 h-3.5" /> Seansa Bağlan
+                              </button>
+                              {canCancelAppointment(apt) ? (
+                                <button
+                                  onClick={() => cancelAppointment(apt.id)}
+                                  className="w-full border border-rose-200 text-rose-500 hover:bg-rose-50 text-xs font-bold py-2 rounded-xl transition-all"
+                                >
+                                  Randevuyu İptal Et
+                                </button>
+                              ) : (
+                                <p className="text-[10px] text-slate-400 text-center py-1">Seans saatine 24 saatten az kaldığı için iptal edilemez</p>
+                              )}
+                            </div>
                           )}
                         </div>
                       ))}
@@ -1533,7 +1695,17 @@ export default function App() {
                           <p className="text-sm font-bold text-slate-800">{new Date(apt.date + 'T12:00:00').toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
                           <p className="text-xs text-slate-400">{apt.time} · 50 dk</p>
                         </div>
-                        <span className={`text-xs font-bold px-2.5 py-1 rounded-full shrink-0 ${statusBadge(apt.status)}`}>{statusLabel(apt.status)}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${statusBadge(apt.status)}`}>{statusLabel(apt.status)}</span>
+                          {canCancelAppointment(apt) && (
+                            <button
+                              onClick={() => cancelAppointment(apt.id)}
+                              className="text-xs font-bold text-rose-500 hover:text-rose-700 border border-rose-200 hover:bg-rose-50 px-2.5 py-1 rounded-full transition-all"
+                            >
+                              İptal
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1626,7 +1798,28 @@ export default function App() {
                           <p className="text-sm font-bold text-slate-800">{new Date(apt.date + 'T12:00:00').toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
                           <p className="text-xs text-slate-400">{apt.time} · {apt.notes && `"${apt.notes}"`}</p>
                         </div>
-                        <span className={`text-xs font-bold px-2.5 py-1 rounded-full shrink-0 ${statusBadge(apt.status)}`}>{statusLabel(apt.status)}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {apt.status === 'confirmed' && apt.payment_status !== 'paid' && (
+                            <button
+                              onClick={() => setPaymentModal(apt.id)}
+                              className="text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 transition-all flex items-center gap-1"
+                            >
+                              <DollarSign className="w-3 h-3" /> Öde
+                            </button>
+                          )}
+                          {apt.payment_status === 'paid' && (
+                            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Ödendi</span>
+                          )}
+                          <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${statusBadge(apt.status)}`}>{statusLabel(apt.status)}</span>
+                          {canCancelAppointment(apt) && (
+                            <button
+                              onClick={() => cancelAppointment(apt.id)}
+                              className="text-xs font-bold text-rose-500 hover:text-rose-700 border border-rose-200 hover:bg-rose-50 px-2.5 py-1 rounded-full transition-all"
+                            >
+                              İptal
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1654,43 +1847,375 @@ export default function App() {
 
           {/* AYARLAR */}
           {clientTab === 'settings' && (
-            <div className="p-8 max-w-2xl">
-              <div className="mb-6">
-                <h1 className="text-2xl font-black text-slate-900">Ayarlar</h1>
-                <p className="text-sm text-slate-500 mt-0.5">Hesap ve bildirim tercihleriniz</p>
-              </div>
-              <div className="space-y-4">
+            <div className="flex min-h-full">
+              {/* Sol ayarlar menüsü */}
+              <div className="w-52 shrink-0 border-r border-gray-100 bg-white py-6 px-3 flex flex-col">
                 {[
-                  { label: 'Ad Soyad', value: 'Canan Öz', type: 'text' },
-                  { label: 'E-posta', value: 'canan@oz.com', type: 'email' },
-                  { label: 'Telefon', value: '+90 555 000 00 00', type: 'tel' },
-                ].map((f, i) => (
-                  <div key={i} className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
-                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-2">{f.label}</label>
-                    <input
-                      type={f.type}
-                      defaultValue={f.value}
-                      className="w-full px-3 py-2.5 text-sm border border-gray-200 bg-gray-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/20 transition-all"
-                    />
+                  {
+                    group: 'Ayarlar',
+                    items: [
+                      { key: 'profile', label: 'Profil Bilgileri', icon: User },
+                      { key: 'payment', label: 'Ödeme Hesabı', icon: DollarSign },
+                      { key: 'membership', label: 'Üyelik', icon: Award },
+                    ]
+                  },
+                  {
+                    group: 'Uygulama Ayarları',
+                    items: [
+                      { key: 'language', label: 'Uygulama Dili', icon: Globe },
+                    ]
+                  },
+                  {
+                    group: 'Destek Merkezi',
+                    items: [
+                      { key: 'live_support', label: 'Canlı Destek', icon: MessageSquare },
+                    ]
+                  },
+                  {
+                    group: 'Davet Et',
+                    items: [
+                      { key: 'refer', label: 'Arkadaşına Öner', icon: UserPlus },
+                    ]
+                  },
+                  {
+                    group: 'Yasal',
+                    items: [
+                      { key: 'privacy', label: 'Aydınlatma Metni', icon: FileText },
+                      { key: 'terms', label: 'Kullanıcı Sözleşmesi', icon: FileText },
+                      { key: 'about', label: 'Bengisu-AI Hakkında', icon: Brain },
+                      { key: 'faq', label: 'Sıkça Sorulan Sorular', icon: MessageSquare },
+                    ]
+                  },
+                ].map(section => (
+                  <div key={section.group} className="mb-4">
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-3 mb-1">{section.group}</p>
+                    {section.items.map(item => (
+                      <button
+                        key={item.key}
+                        onClick={() => setSettingsTab(item.key)}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm transition-all ${
+                          settingsTab === item.key
+                            ? 'bg-violet-50 text-violet-700 font-bold'
+                            : 'text-slate-600 hover:bg-gray-50'
+                        }`}
+                      >
+                        <item.icon className={`w-3.5 h-3.5 shrink-0 ${settingsTab === item.key ? 'text-violet-600' : 'text-slate-400'}`} />
+                        <span className="text-xs">{item.label}</span>
+                      </button>
+                    ))}
                   </div>
                 ))}
-                <div className="bg-white border border-gray-100 rounded-2xl p-5 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-bold text-slate-800">E-posta Bildirimleri</p>
-                      <p className="text-xs text-slate-400 mt-0.5">Randevu onayları için e-posta al</p>
-                    </div>
-                    <div className="w-10 h-5 bg-violet-600 rounded-full flex items-center justify-end px-0.5 cursor-pointer">
-                      <div className="w-4 h-4 bg-white rounded-full shadow"></div>
+
+                <div className="mt-auto pt-4 border-t border-gray-100 px-3">
+                  <button
+                    onClick={handleSignOut}
+                    className="w-full text-xs font-bold text-rose-500 hover:text-rose-700 py-2 text-left transition-colors"
+                  >
+                    Hesabımı Sil
+                  </button>
+                  <p className="text-[10px] text-slate-300 mt-3">Sürüm 1.0.0</p>
+                  <p className="text-[10px] text-slate-300">© 2026 Bengisu-AI</p>
+                </div>
+              </div>
+
+              {/* Sağ içerik */}
+              <div className="flex-1 overflow-y-auto">
+                {/* Başlık */}
+                <div className="px-8 py-5 border-b border-gray-100 bg-white flex items-center justify-between">
+                  <div>
+                    <h1 className="text-lg font-black text-slate-900">Genel Ayarlar</h1>
+                    <p className="text-xs text-slate-400 mt-0.5">Uygulama ile ilgili temel ayarları bu ekranda yapabilirsin.</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center">
+                      <span className="text-xs font-bold text-slate-600">C</span>
                     </div>
                   </div>
                 </div>
-                <button className="w-full bg-violet-700 hover:bg-violet-800 text-white text-sm font-bold py-3 rounded-xl transition-all">
-                  Değişiklikleri Kaydet
-                </button>
-                <button onClick={handleSignOut} className="w-full border border-rose-200 text-rose-600 hover:bg-rose-50 text-sm font-bold py-3 rounded-xl transition-all">
-                  Çıkış Yap
-                </button>
+
+                <div className="p-8">
+
+                  {/* PROFİL BİLGİLERİ */}
+                  {settingsTab === 'profile' && (
+                    <div>
+                      <div className="flex items-center justify-between mb-6">
+                        <h2 className="text-base font-black text-slate-800">Profil Bilgileri</h2>
+                        <button className="bg-violet-700 hover:bg-violet-800 text-white text-sm font-bold px-6 py-2 rounded-xl transition-all">
+                          Kaydet
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                        <div className="lg:col-span-2 space-y-5">
+                          <h3 className="text-sm font-black text-slate-700">Profil Bilgileri</h3>
+                          <div className="grid grid-cols-2 gap-4">
+                            <div>
+                              <label className="text-xs text-slate-500 block mb-1.5">İsim</label>
+                              <input defaultValue="Canan" className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" />
+                            </div>
+                            <div>
+                              <label className="text-xs text-slate-500 block mb-1.5">Soyisim</label>
+                              <input defaultValue="Öz" className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" />
+                            </div>
+                          </div>
+                          <p className="text-xs text-slate-400 -mt-2">Lütfen bilgileri latin alfabesi ile girin.</p>
+                          <div>
+                            <label className="text-xs text-slate-500 block mb-1.5">E-posta</label>
+                            <input defaultValue="canan@oz.com" type="email" className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50 text-slate-400 cursor-not-allowed" readOnly />
+                          </div>
+                          <div>
+                            <label className="text-xs text-slate-500 block mb-1.5">Telefon Numarası</label>
+                            <div className="flex gap-2">
+                              <div className="flex items-center gap-1 px-3 py-2.5 border border-gray-200 rounded-xl bg-white text-sm font-semibold text-slate-700 shrink-0">
+                                +90 <ChevronRight className="w-3 h-3 text-slate-400 rotate-90" />
+                              </div>
+                              <input defaultValue="555 000 00 00" className="flex-1 px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="text-xs text-slate-500 block mb-1.5">Cinsiyet</label>
+                            <div className="relative">
+                              <select className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl appearance-none bg-white focus:outline-none focus:ring-2 focus:ring-violet-400/20 text-slate-500">
+                                <option value="">Cinsiyet Seçiniz</option>
+                                <option>Kadın</option>
+                                <option>Erkek</option>
+                                <option>Belirtmek İstemiyorum</option>
+                              </select>
+                              <ChevronRight className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 rotate-90 pointer-events-none" />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="text-xs text-slate-500 block mb-1.5">Doğum Günü</label>
+                            <input type="date" className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" />
+                          </div>
+                        </div>
+
+                        <div>
+                          <h3 className="text-sm font-black text-slate-700 mb-4">Profil Resmi</h3>
+                          <div className="flex items-center gap-4 mb-4">
+                            <div className="w-16 h-16 rounded-full bg-gray-200 flex items-center justify-center shrink-0">
+                              <User className="w-8 h-8 text-gray-400" />
+                            </div>
+                            <div>
+                              <p className="text-sm font-bold text-slate-800">Profil Resmini Değiştir</p>
+                              <div className="flex gap-3 mt-1">
+                                <button className="text-xs text-slate-400 hover:text-slate-600">Sil</button>
+                                <button className="text-xs text-violet-600 font-semibold hover:text-violet-800">Güncelle</button>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="border-2 border-dashed border-gray-200 rounded-2xl p-6 flex flex-col items-center justify-center text-center bg-gray-50 cursor-pointer hover:border-violet-300 transition-colors">
+                            <div className="w-8 h-8 bg-violet-100 rounded-xl flex items-center justify-center mb-2">
+                              <Globe className="w-4 h-4 text-violet-500" />
+                            </div>
+                            <p className="text-xs font-semibold text-slate-600">Yüklemek için tıklayın</p>
+                            <p className="text-[10px] text-slate-400 mt-0.5">veya sürükleyip bırakın</p>
+                            <p className="text-[10px] text-slate-400 mt-1">SVG, PNG ya da JPG</p>
+                            <p className="text-[10px] text-slate-400">(Min. 400×400px)</p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ÖDEME HESABI */}
+                  {settingsTab === 'payment' && (
+                    <div>
+                      <div className="flex items-center justify-between mb-6">
+                        <h2 className="text-base font-black text-slate-800">Ödeme Hesabı</h2>
+                        <button className="flex items-center gap-1.5 bg-violet-700 hover:bg-violet-800 text-white text-sm font-bold px-5 py-2 rounded-xl transition-all">
+                          <Plus className="w-4 h-4" /> Yeni Kart Ekle
+                        </button>
+                      </div>
+                      <h3 className="text-sm font-bold text-slate-700 mb-3">Kredi ve Banka Kartlarım</h3>
+                      <div className="bg-white border border-gray-200 rounded-2xl divide-y divide-gray-100">
+                        <div className="flex items-center gap-4 p-4">
+                          <div className="w-12 h-8 bg-gray-100 rounded-lg border border-gray-200 flex items-center justify-center shrink-0">
+                            <DollarSign className="w-4 h-4 text-gray-400" />
+                          </div>
+                          <div className="flex-1">
+                            <p className="text-sm font-bold text-slate-800">Canan Öz</p>
+                            <p className="text-xs text-slate-400">•••• •••• •••• 4242</p>
+                          </div>
+                          <button className="text-xs text-slate-400 hover:text-rose-500 font-semibold transition-colors">Kartı Sil</button>
+                        </div>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-3">Ödeme bilgileriniz güvenli şekilde saklanmaktadır.</p>
+                    </div>
+                  )}
+
+                  {/* ÜYELİK */}
+                  {settingsTab === 'membership' && (
+                    <div>
+                      <h2 className="text-base font-black text-slate-800 mb-6">Üyelik</h2>
+                      <div className="bg-gradient-to-br from-violet-600 to-purple-700 rounded-2xl p-6 text-white mb-6">
+                        <div className="flex items-center gap-2 mb-1">
+                          <Award className="w-5 h-5 text-amber-300" />
+                          <span className="font-black text-lg">Temel Plan</span>
+                        </div>
+                        <p className="text-violet-200 text-sm">Mevcut üyelik planınız</p>
+                        <div className="mt-4 flex items-center gap-2">
+                          <span className="text-3xl font-black">Ücretsiz</span>
+                        </div>
+                      </div>
+                      <div className="bg-white border border-gray-100 rounded-2xl p-5 space-y-3">
+                        {['Sınırsız mesajlaşma', 'Aylık 1 ücretsiz seans', 'Seans geçmişi', 'Danışan portalı'].map((f, i) => (
+                          <div key={i} className="flex items-center gap-2 text-sm text-slate-700">
+                            <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" /> {f}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* UYGULAMA DİLİ */}
+                  {settingsTab === 'language' && (
+                    <div>
+                      <div className="flex items-center justify-between mb-6">
+                        <h2 className="text-base font-black text-slate-800">Uygulama Ayarları</h2>
+                        <button className="bg-violet-700 hover:bg-violet-800 text-white text-sm font-bold px-6 py-2 rounded-xl transition-all">Kaydet</button>
+                      </div>
+                      <h3 className="text-sm font-bold text-slate-700 mb-3">Uygulama Dilini Seç</h3>
+                      <div className="bg-white border border-gray-200 rounded-2xl divide-y divide-gray-100">
+                        {[
+                          { code: 'tr', label: 'Türkçe', selected: true },
+                          { code: 'en', label: 'English', selected: false },
+                          { code: 'de', label: 'Deutsch', selected: false },
+                        ].map((lang) => (
+                          <div key={lang.code} className="flex items-center justify-between px-5 py-3.5 hover:bg-gray-50 cursor-pointer transition-colors">
+                            <span className="text-sm font-medium text-slate-800">{lang.label}</span>
+                            {lang.selected && (
+                              <div className="w-5 h-5 rounded-full bg-violet-700 flex items-center justify-center">
+                                <Check className="w-3 h-3 text-white" />
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* CANLI DESTEK */}
+                  {settingsTab === 'live_support' && (
+                    <div>
+                      <h2 className="text-base font-black text-slate-800 mb-6">Canlı Destek</h2>
+                      <div className="space-y-3 mb-6">
+                        {[
+                          { title: 'Randevu iptal etme', desc: 'Randevunuzu seans başlamadan en az 24 saat önce iptal edebilirsiniz.' },
+                          { title: 'Terapist değiştirme', desc: 'Profil bölümünden farklı bir terapist talep edebilirsiniz.' },
+                          { title: 'Teknik sorunlar', desc: 'Seans sırasında sorun yaşıyorsanız sayfayı yenileyin veya farklı bir tarayıcı deneyin.' },
+                          { title: 'Ödeme ve fatura', desc: 'Ödeme hesabınıza Ayarlar > Ödeme Hesabı bölümünden ulaşabilirsiniz.' },
+                        ].map((faq, i) => (
+                          <div key={i} className="bg-white border border-gray-100 rounded-xl p-4">
+                            <h4 className="text-sm font-bold text-slate-800 mb-1">{faq.title}</h4>
+                            <p className="text-xs text-slate-500 leading-relaxed">{faq.desc}</p>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="bg-violet-50 border border-violet-200 rounded-2xl p-5">
+                        <h3 className="text-sm font-black text-violet-800 mb-3">Bize Yazın</h3>
+                        <textarea rows="3" placeholder="Mesajınızı yazın..." className="w-full px-3 py-2.5 text-sm border border-violet-200 bg-white rounded-xl focus:outline-none resize-none mb-3" />
+                        <button className="w-full bg-violet-700 text-white text-sm font-bold py-2.5 rounded-xl hover:bg-violet-800 transition-all">Mesaj Gönder</button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ARKADAŞINA ÖNER */}
+                  {settingsTab === 'refer' && (
+                    <div>
+                      <h2 className="text-base font-black text-slate-800 mb-6">Arkadaşına Öner</h2>
+                      <div className="bg-gradient-to-br from-violet-600 to-purple-700 rounded-2xl p-6 text-white mb-6 text-center">
+                        <UserPlus className="w-10 h-10 text-violet-200 mx-auto mb-3" />
+                        <h3 className="font-black text-lg mb-1">Arkadaşını Davet Et</h3>
+                        <p className="text-violet-200 text-sm">Her başarılı davet için 1 ücretsiz seans kazanırsın.</p>
+                      </div>
+                      <div className="bg-white border border-gray-100 rounded-2xl p-5">
+                        <p className="text-xs text-slate-500 mb-2">Davet linkin</p>
+                        <div className="flex gap-2">
+                          <input readOnly value="https://bengisu-ai.app/davet/canan-oz" className="flex-1 px-3 py-2.5 text-xs border border-gray-200 bg-gray-50 rounded-xl text-slate-500" />
+                          <button className="px-4 py-2.5 bg-violet-700 text-white text-xs font-bold rounded-xl hover:bg-violet-800 transition-all">Kopyala</button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* AYDINLATMA METNİ */}
+                  {settingsTab === 'privacy' && (
+                    <div>
+                      <h2 className="text-base font-black text-slate-800 mb-6">Aydınlatma Metni</h2>
+                      <div className="bg-white border border-gray-100 rounded-2xl p-6 text-sm text-slate-600 leading-relaxed space-y-4 max-h-[60vh] overflow-y-auto">
+                        <h3 className="font-black text-slate-900">KİŞİSEL VERİLERİN KORUNMASI AYDINLATMA METNİ</h3>
+                        <p>Bengisu-AI olarak kişisel verilerinizin güvenliği konusunda azami hassasiyet göstermekteyiz. Bu aydınlatma metni, 6698 sayılı Kişisel Verilerin Korunması Kanunu ("KVKK") kapsamında hazırlanmıştır.</p>
+                        <h4 className="font-bold text-slate-800">1. Veri Sorumlusu</h4>
+                        <p>Bengisu-AI platformu bünyesinde toplanan kişisel verilerinizin veri sorumlusu Bengisu-AI'dır.</p>
+                        <h4 className="font-bold text-slate-800">2. İşlenen Kişisel Veriler</h4>
+                        <p>Ad, soyad, e-posta adresi, telefon numarası, doğum tarihi, cinsiyet, ödeme bilgileri ve seans kayıtları işlenmektedir.</p>
+                        <h4 className="font-bold text-slate-800">3. Kişisel Verilerin İşlenme Amaçları</h4>
+                        <p>Verileriniz; hizmet sunumu, randevu yönetimi, ödeme işlemleri, yasal yükümlülüklerin yerine getirilmesi ve iletişim amacıyla işlenmektedir.</p>
+                        <h4 className="font-bold text-slate-800">4. Saklama Süresi</h4>
+                        <p>Kişisel verileriniz ilgili mevzuatta öngörülen süreler boyunca saklanmaktadır. Bu sürenin sona ermesi veya ilişkinin sona ermesi halinde veriler silinmektedir.</p>
+                        <h4 className="font-bold text-slate-800">5. Haklarınız</h4>
+                        <p>KVKK'nın 11. maddesi kapsamında; verilerinize erişim, düzeltme, silme, işlemenin kısıtlanması ve itiraz haklarına sahipsiniz.</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* KULLANICI SÖZLEŞMESİ */}
+                  {settingsTab === 'terms' && (
+                    <div>
+                      <h2 className="text-base font-black text-slate-800 mb-6">Kullanıcı Sözleşmesi</h2>
+                      <div className="bg-white border border-gray-100 rounded-2xl p-6 text-sm text-slate-600 leading-relaxed space-y-4 max-h-[60vh] overflow-y-auto">
+                        <h3 className="font-black text-slate-900">KULLANICI SÖZLEŞMESİ</h3>
+                        <p><strong>2.1. Platform:</strong> Bengisu-AI uygulamasını ifade eder.</p>
+                        <p><strong>2.2. Danışan:</strong> Platform'a üye olan kişidir.</p>
+                        <p><strong>2.3. Danışman:</strong> Platform üzerinden kayıt sistemi ile gerekli profil bilgilerini doldurmuş, "Klinik Psikolog" unvanını haiz olup Bengisu-AI uygulaması aracılığıyla çevrimiçi ortamda danışanlara Danışmanlık Hizmeti vermek istediğini beyan etmiş kişidir.</p>
+                        <h4 className="font-bold text-slate-800">3. SÖZLEŞMENİN KONUSU VE AMACI</h4>
+                        <p><strong>3.1.</strong> İşbu Sözleşme'nin konusu; Danışan'ın Platform'a üye olması ile birlikte Bengisu-AI ve Danışan arasında kurulacak ilişkinin, Danışan'ın alabileceği Danışmanlık Hizmeti'nin ve Bengisu-AI'ın sağlayacağı Platform hizmetine ilişkin şartların ve Taraflar'ın hak ve yükümlülüklerinin belirlenmesidir.</p>
+                        <p><strong>3.2.</strong> İşbu Sözleşme'nin amacı, acil durumlarda yüz yüze tedavi yerine çevrimiçi tedavi yöntemine başvurulmasını teşvik etmek veya sağlamak değildir.</p>
+                        <h4 className="font-bold text-slate-800">4. SÖZLEŞMENİN SÜRESİ VE KAPSAMI</h4>
+                        <p><strong>4.1.</strong> İşbu Sözleşme, Danışan'ın Platform'a üye olması ile birlikte uygulanmaya başlar ve üyelik kullanımı devam edildiği müddetçe yürürlükte kalır.</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* HAKKINDA */}
+                  {settingsTab === 'about' && (
+                    <div>
+                      <h2 className="text-base font-black text-slate-800 mb-6">Bengisu-AI Hakkında</h2>
+                      <div className="bg-white border border-gray-100 rounded-2xl p-6 text-center mb-4">
+                        <img src="/logo.png" alt="Bengisu-AI" className="h-16 w-auto object-contain mx-auto mb-3" />
+                        <h3 className="font-black text-slate-900 text-lg">Bengisu-AI</h3>
+                        <p className="text-xs text-violet-600 font-semibold">#AnlaşılmakİyiGelecek</p>
+                        <p className="text-xs text-slate-400 mt-1">Sürüm 1.0.0</p>
+                      </div>
+                      <div className="bg-white border border-gray-100 rounded-2xl p-5 text-sm text-slate-600 leading-relaxed">
+                        <p>Bengisu-AI, klinik psikologların seans verimliliğini artırmak ve danışanların iyileşme sürecini desteklemek için geliştirilmiş yapay zeka destekli bir terapi platformudur.</p>
+                        <p className="mt-3">Gerçek zamanlı ses deşifre, DSM-5 semptom analizi ve güvenli bulut altyapısı ile her seans daha verimli ve anlamlı hale gelir.</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* SSS */}
+                  {settingsTab === 'faq' && (
+                    <div>
+                      <h2 className="text-base font-black text-slate-800 mb-6">Sıkça Sorulan Sorular</h2>
+                      <div className="space-y-3">
+                        {[
+                          { q: 'Seans ne kadar sürer?', a: 'Standart bir seans 50 dakikadır. Terapistiniz ile farklı süre üzerinde de anlaşabilirsiniz.' },
+                          { q: 'Randevumu nasıl iptal edebilirim?', a: 'Seans Takvimi bölümünden randevunuzu en az 24 saat önce iptal edebilirsiniz.' },
+                          { q: 'Ödeme güvenli mi?', a: 'Tüm ödemeler şifreli bağlantı üzerinden gerçekleştirilir. Kart bilgileriniz sistemimizde saklanmaz.' },
+                          { q: 'Terapistimi değiştirebilir miyim?', a: 'Evet, istediğiniz zaman farklı bir terapist ile çalışmaya başlayabilirsiniz.' },
+                          { q: 'Seans kaydediliyor mu?', a: 'Ses ve görüntü kayıtları saklanmaz. Yalnızca yazılı transkriptler güvenli şekilde arşivlenir.' },
+                        ].map((item, i) => (
+                          <div key={i} className="bg-white border border-gray-100 rounded-xl p-4">
+                            <h4 className="text-sm font-bold text-slate-800 mb-1.5">{item.q}</h4>
+                            <p className="text-xs text-slate-500 leading-relaxed">{item.a}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                </div>
               </div>
             </div>
           )}
@@ -1729,6 +2254,865 @@ export default function App() {
             </div>
           )}
         </main>
+
+        {/* ÖDEME MODALİ */}
+        {paymentModal !== null && (() => {
+          const apt = appointments.find(a => a.id === paymentModal);
+          if (!apt) return null;
+          return (
+            <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden">
+                {/* Başlık */}
+                <div className="bg-violet-700 px-6 py-5 text-white">
+                  <p className="text-xs font-bold text-violet-300 uppercase tracking-widest mb-1">Güvenli Ödeme</p>
+                  <h2 className="text-xl font-black">Seans Ödemesi</h2>
+                  <div className="flex items-center justify-between mt-3 text-sm">
+                    <span className="text-violet-200">
+                      {new Date(apt.date + 'T12:00:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })} · {apt.time}
+                    </span>
+                    <span className="font-black text-white text-lg">{therapistProfile.sessionFee} TL</span>
+                  </div>
+                </div>
+
+                <div className="p-6 space-y-4">
+                  {/* Terapist bilgisi */}
+                  <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
+                    <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-violet-600 to-purple-600 flex items-center justify-center text-white font-black text-sm shrink-0">
+                      {therapistProfile.title ? therapistProfile.title.split(' ').pop().charAt(0) : 'B'}
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-slate-800">{therapistProfile.title}</p>
+                      <p className="text-xs text-slate-400">Klinik Psikolog · 50 dakika</p>
+                    </div>
+                    <div className="ml-auto flex items-center gap-1">
+                      <Shield className="w-3.5 h-3.5 text-emerald-500" />
+                      <span className="text-xs text-emerald-600 font-semibold">Güvenli</span>
+                    </div>
+                  </div>
+
+                  {/* Kart formu */}
+                  <div>
+                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Kart Numarası</label>
+                    <input
+                      type="text"
+                      maxLength="19"
+                      placeholder="0000 0000 0000 0000"
+                      className="w-full px-4 py-3 text-sm border border-gray-200 bg-gray-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white transition-all font-mono tracking-widest"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Son Kullanma</label>
+                      <input
+                        type="text"
+                        placeholder="AA/YY"
+                        maxLength="5"
+                        className="w-full px-4 py-3 text-sm border border-gray-200 bg-gray-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white transition-all"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">CVV</label>
+                      <input
+                        type="password"
+                        placeholder="•••"
+                        maxLength="3"
+                        className="w-full px-4 py-3 text-sm border border-gray-200 bg-gray-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white transition-all"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Kart Üzerindeki İsim</label>
+                    <input
+                      type="text"
+                      placeholder="AD SOYAD"
+                      className="w-full px-4 py-3 text-sm border border-gray-200 bg-gray-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:bg-white transition-all uppercase"
+                    />
+                  </div>
+
+                  {/* Tutar */}
+                  <div className="flex items-center justify-between py-3 border-t border-gray-100">
+                    <span className="text-sm text-slate-500">Ödenecek tutar</span>
+                    <span className="text-xl font-black text-slate-900">{therapistProfile.sessionFee} TL</span>
+                  </div>
+
+                  {/* Butonlar */}
+                  <button
+                    onClick={() => completePayment(paymentModal)}
+                    disabled={paymentLoading}
+                    className="w-full bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white font-black py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 text-sm"
+                  >
+                    {paymentLoading ? (
+                      <span className="flex items-center gap-2"><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin"></span> İşleniyor...</span>
+                    ) : (
+                      <><Shield className="w-4 h-4" /> {therapistProfile.sessionFee} TL Öde</>
+                    )}
+                  </button>
+                  <button
+                    onClick={() => setPaymentModal(null)}
+                    className="w-full text-sm text-slate-400 hover:text-slate-600 font-semibold py-2 transition-colors"
+                  >
+                    İptal
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+    );
+  }
+
+  // --- ONBOARDING QUİZ ---
+  if (currentPage === 'onboarding_quiz') {
+    const q = QUIZ_QUESTIONS[quizStep];
+    const isLast = quizStep === QUIZ_QUESTIONS.length - 1;
+
+    const handleQuizSelect = (option) => {
+      if (q.type === 'multi') {
+        setQuizAnswers(prev => {
+          const arr = prev.topics.includes(option)
+            ? prev.topics.filter(t => t !== option)
+            : [...prev.topics, option];
+          return { ...prev, topics: arr };
+        });
+      } else {
+        setQuizAnswers(prev => ({ ...prev, [q.id]: option }));
+      }
+    };
+
+    const isSelected = (option) => q.type === 'multi'
+      ? quizAnswers.topics.includes(option)
+      : quizAnswers[q.id] === option;
+
+    const canNext = q.type === 'multi' ? quizAnswers.topics.length > 0 : !!quizAnswers[q.id];
+
+    const applyQuizFilters = () => {
+      const genderMap = { 'Kadın Terapist': 'Kadın', 'Erkek Terapist': 'Erkek', 'Fark Etmez': '' };
+      const budgetMap = { '500 - 900 TL': '900', '900 - 1200 TL': '1200', '1200 TL ve üzeri': '9999', 'Fark etmez': '' };
+      setTherapistFilter({
+        specialty: quizAnswers.topics[0] || '',
+        gender: genderMap[quizAnswers.gender] || '',
+        budget: budgetMap[quizAnswers.budget] || '',
+      });
+    };
+
+    const handleNext = () => {
+      if (isLast) {
+        applyQuizFilters();
+        localStorage.setItem('hasSeenQuiz', 'true');
+        navigateTo('therapist_list');
+      } else {
+        setQuizStep(s => s + 1);
+      }
+    };
+
+    const handleSkip = () => {
+      setTherapistFilter({ specialty: '', gender: '', budget: '' });
+      localStorage.setItem('hasSeenQuiz', 'true');
+      navigateTo('therapist_list');
+    };
+
+    return (
+      <div className="min-h-screen bg-[#f7f5f2] flex flex-col items-center justify-center p-6 font-sans">
+        <div className="w-full max-w-lg">
+          {/* Üst bar */}
+          <div className="flex items-center justify-between mb-10">
+            <div className="flex items-center gap-2.5">
+              <img src="/logo.png" alt="logo" className="h-7 w-auto object-contain" />
+              <span className="font-black text-slate-900 text-sm">Bengisu<span className="text-violet-700">-AI</span></span>
+            </div>
+            <button onClick={handleSkip} className="text-sm text-slate-400 hover:text-violet-700 font-semibold transition-colors">
+              Atla →
+            </button>
+          </div>
+
+          {/* Progress */}
+          <div className="flex gap-1.5 mb-8">
+            {QUIZ_QUESTIONS.map((_, i) => (
+              <div key={i} className={`h-1 rounded-full flex-1 transition-all duration-300 ${i <= quizStep ? 'bg-violet-600' : 'bg-slate-200'}`} />
+            ))}
+          </div>
+
+          {/* Soru */}
+          <div className="mb-2">
+            <p className="text-xs font-bold text-violet-500 uppercase tracking-widest mb-3">{quizStep + 1} / {QUIZ_QUESTIONS.length}</p>
+            <h2 className="text-2xl font-black text-slate-900 leading-snug mb-1">{q.question}</h2>
+            {q.subtitle && <p className="text-sm text-slate-400">{q.subtitle}</p>}
+          </div>
+
+          {/* Seçenekler */}
+          <div className={`mt-7 ${q.type === 'multi' ? 'flex flex-wrap gap-2.5' : 'flex flex-col gap-3'}`}>
+            {q.options.map(opt => (
+              <button
+                key={opt}
+                onClick={() => handleQuizSelect(opt)}
+                className={`transition-all font-semibold text-sm border-2 rounded-2xl ${
+                  q.type === 'multi'
+                    ? `px-4 py-2.5 ${isSelected(opt) ? 'bg-violet-600 border-violet-600 text-white shadow-md' : 'bg-white border-slate-200 text-slate-700 hover:border-violet-300'}`
+                    : `w-full px-5 py-4 text-left flex items-center justify-between ${isSelected(opt) ? 'bg-violet-600 border-violet-600 text-white shadow-md' : 'bg-white border-slate-200 text-slate-700 hover:border-violet-300'}`
+                }`}
+              >
+                <span>{opt}</span>
+                {q.type === 'single' && isSelected(opt) && <Check className="w-4 h-4" />}
+              </button>
+            ))}
+          </div>
+
+          {/* Alt butonlar */}
+          <div className="flex items-center justify-between mt-10">
+            <button
+              onClick={() => quizStep > 0 ? setQuizStep(s => s - 1) : handleSkip()}
+              className="text-sm text-slate-400 hover:text-slate-700 font-semibold transition-colors"
+            >
+              {quizStep > 0 ? '← Geri' : 'Atla'}
+            </button>
+            <button
+              onClick={handleNext}
+              disabled={!canNext}
+              className={`px-8 py-3 rounded-2xl font-black text-sm transition-all shadow-sm ${canNext ? 'bg-violet-700 hover:bg-violet-800 text-white' : 'bg-slate-100 text-slate-300 cursor-not-allowed'}`}
+            >
+              {isLast ? 'Terapist Bul' : 'İleri →'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- TERAPİST LİSTESİ ---
+  if (currentPage === 'therapist_list') {
+    const allSpecialties = [...new Set(MOCK_THERAPISTS.flatMap(t => t.specialties))];
+
+    const filtered = MOCK_THERAPISTS.filter(t => {
+      if (therapistFilter.gender && t.gender !== therapistFilter.gender) return false;
+      if (therapistFilter.specialty && !t.specialties.some(s => s.toLowerCase().includes(therapistFilter.specialty.toLowerCase()))) return false;
+      if (therapistFilter.budget) {
+        const max = Number(therapistFilter.budget);
+        if (max < 9999 && t.fee > max) return false;
+      }
+      return true;
+    });
+
+    const hasActiveFilter = therapistFilter.gender || therapistFilter.specialty || therapistFilter.budget;
+
+    return (
+      <div className="min-h-screen bg-[#f7f5f2] font-sans">
+        {/* Header */}
+        <div className="bg-white border-b border-gray-100 sticky top-0 z-10">
+          <div className="max-w-5xl mx-auto px-6 py-4 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <button onClick={() => navigateTo('client_dashboard')} className="text-slate-400 hover:text-slate-700 transition-colors">
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <div>
+                <h1 className="font-black text-slate-900 text-lg">Terapist Bul</h1>
+                <p className="text-xs text-slate-400">{filtered.length} terapist listeleniyor</p>
+              </div>
+            </div>
+            <button
+              onClick={() => { setQuizStep(0); setQuizAnswers({ topics: [], experience: '', sessionType: '', gender: '', budget: '' }); localStorage.removeItem('hasSeenQuiz'); navigateTo('onboarding_quiz'); }}
+              className="text-xs font-bold text-violet-600 hover:text-violet-800 bg-violet-50 px-3 py-2 rounded-xl transition-colors"
+            >
+              Anketi Yenile
+            </button>
+          </div>
+        </div>
+
+        <div className="max-w-5xl mx-auto px-6 py-6">
+          {/* Filtreler */}
+          <div className="bg-white rounded-2xl border border-gray-100 p-4 mb-6 shadow-sm">
+            <div className="flex items-center gap-2 mb-3">
+              <Sliders className="w-3.5 h-3.5 text-violet-500" />
+              <span className="text-xs font-bold text-slate-600 uppercase tracking-wide">Filtreler</span>
+              {hasActiveFilter && (
+                <button onClick={() => setTherapistFilter({ specialty: '', gender: '', budget: '' })} className="ml-auto text-xs text-rose-500 font-semibold hover:text-rose-700">
+                  Temizle
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {/* Cinsiyet */}
+              {['Kadın', 'Erkek'].map(g => (
+                <button key={g} onClick={() => setTherapistFilter(f => ({ ...f, gender: f.gender === g ? '' : g }))}
+                  className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition-all ${therapistFilter.gender === g ? 'bg-violet-600 border-violet-600 text-white' : 'bg-white border-gray-200 text-slate-600 hover:border-violet-300'}`}>
+                  {g} Terapist
+                </button>
+              ))}
+              <div className="w-px bg-gray-200 mx-1 self-stretch" />
+              {/* Uzmanlık */}
+              {['Anksiyete', 'Depresyon', 'İlişki Sorunları', 'Travma', 'Kişisel Gelişim'].map(s => (
+                <button key={s} onClick={() => setTherapistFilter(f => ({ ...f, specialty: f.specialty === s ? '' : s }))}
+                  className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition-all ${therapistFilter.specialty === s ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-gray-200 text-slate-600 hover:border-indigo-300'}`}>
+                  {s}
+                </button>
+              ))}
+              <div className="w-px bg-gray-200 mx-1 self-stretch" />
+              {/* Bütçe */}
+              {[{ label: '< 900 TL', val: '900' }, { label: '< 1200 TL', val: '1200' }].map(b => (
+                <button key={b.val} onClick={() => setTherapistFilter(f => ({ ...f, budget: f.budget === b.val ? '' : b.val }))}
+                  className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition-all ${therapistFilter.budget === b.val ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-gray-200 text-slate-600 hover:border-emerald-300'}`}>
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Quiz özeti */}
+          {quizAnswers.topics.length > 0 && (
+            <div className="flex items-center gap-2 mb-4 flex-wrap">
+              <span className="text-xs text-slate-400 font-medium">Anket sonuçlarına göre:</span>
+              {quizAnswers.topics.map(t => (
+                <span key={t} className="text-xs bg-violet-100 text-violet-700 font-bold px-2.5 py-1 rounded-full">{t}</span>
+              ))}
+            </div>
+          )}
+
+          {/* Terapist kartları */}
+          {filtered.length === 0 ? (
+            <div className="text-center py-16 text-slate-400">
+              <Users className="w-12 h-12 mx-auto mb-3 opacity-30" />
+              <p className="font-semibold">Bu filtreye uyan terapist bulunamadı.</p>
+              <button onClick={() => setTherapistFilter({ specialty: '', gender: '', budget: '' })} className="mt-3 text-violet-600 text-sm font-bold hover:underline">Filtreleri temizle</button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filtered.map(t => (
+                <div key={t.id} className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm hover:shadow-md hover:border-violet-200 transition-all">
+                  <div className="flex items-start gap-4 mb-4">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-violet-600 to-purple-500 flex items-center justify-center text-white font-black text-xl shadow-md shrink-0">
+                      {t.name.split(' ').pop().charAt(0)}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-black text-slate-900 text-sm">{t.name}</h3>
+                        {t.available && <span className="text-[10px] font-bold bg-emerald-50 text-emerald-600 border border-emerald-200 px-2 py-0.5 rounded-full">Müsait</span>}
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5">{t.approach}</p>
+                      <div className="flex items-center gap-3 mt-1.5">
+                        <span className="text-xs font-bold text-amber-500">★ {t.rating}</span>
+                        <span className="text-xs text-slate-400">({t.reviewCount} yorum)</span>
+                        <span className="text-xs text-slate-300">·</span>
+                        <span className="text-xs text-slate-400">{t.sessionCount} seans</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-500 mb-3 leading-relaxed line-clamp-2">{t.bio}</p>
+
+                  <div className="flex flex-wrap gap-1.5 mb-4">
+                    {t.specialties.map(s => (
+                      <span key={s} className="text-[10px] font-semibold bg-slate-50 text-slate-500 border border-slate-100 px-2 py-0.5 rounded-full">{s}</span>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-gray-50">
+                    <div>
+                      <span className="text-lg font-black text-violet-700">{t.fee} TL</span>
+                      <span className="text-xs text-slate-400 font-medium"> / seans</span>
+                      {t.available && <p className="text-[10px] text-emerald-500 font-semibold mt-0.5">İlk müsait: {t.nextSlot}</p>}
+                    </div>
+                    <button
+                      onClick={() => {
+                        setSelectedListTherapist(t);
+                        navigateTo('therapist_profile');
+                      }}
+                      className="bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold px-5 py-2.5 rounded-xl transition-all shadow-sm"
+                    >
+                      Profili Gör →
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // --- TERAPİST PROFİL SAYFASI ---
+  if (currentPage === 'therapist_profile') {
+    const fee = Number(therapistProfile.sessionFee) || 1000;
+    const packages = [
+      { key: 'single', label: 'Tek Seans', sessions: 1, price: fee, discountPrice: null, perSession: null },
+      { key: '4x', label: '4 Seans', sessions: 4, price: fee * 4, discountPrice: Math.round(fee * 4 * 0.93), perSession: Math.round(fee * 0.93) },
+      { key: '5x', label: '5 Seans', sessions: 5, price: fee * 5, discountPrice: Math.round(fee * 5 * 0.90), perSession: Math.round(fee * 0.90) },
+      { key: '10x', label: '10 Seans', sessions: 10, price: fee * 10, discountPrice: Math.round(fee * 10 * 0.85), perSession: Math.round(fee * 0.85) },
+    ];
+    const specialtiesList = therapistProfile.specialties
+      ? therapistProfile.specialties.split(',').map(s => s.trim()).filter(Boolean)
+      : ['Anksiyete', 'Panik Bozukluk', 'Depresyon', 'Bilişsel Davranışçı Terapi'];
+    const nextConfirmed = appointments
+      .filter(a => a.status === 'confirmed' && a.date >= new Date().toISOString().split('T')[0])
+      .sort((a, b) => a.date.localeCompare(b.date))[0];
+
+    // Takvim yardımcıları
+    const trDayAbbr = ['PT', 'SA', 'ÇA', 'PE', 'CU', 'CT', 'PZ'];
+    const getWeekDays = () => {
+      const days = [];
+      const base = new Date();
+      base.setDate(base.getDate() + bookingWeekOffset * 8);
+      for (let i = 0; i < 8; i++) {
+        const d = new Date(base);
+        d.setDate(base.getDate() + i);
+        const dateStr = d.toISOString().split('T')[0];
+        days.push({ dateStr, dayNum: d.getDate(), dayAbbr: trDayAbbr[d.getDay()] });
+      }
+      return days;
+    };
+    const weekDays = getWeekDays();
+    const allTimeSlots = ['10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00','20:00','21:00','22:00'];
+    const getAvailable = (dateStr) => {
+      if (!dateStr) return [];
+      const dow = new Date(dateStr + 'T12:00:00').getDay();
+      return (dow === 0 || dow === 6) ? ['11:00','14:00','16:00'] : ['10:00','11:00','14:00','16:00','19:00'];
+    };
+    const availableSlots = getAvailable(selectedBookingDate || weekDays[0]?.dateStr);
+
+    return (
+      <div className="min-h-screen bg-gray-50 font-sans">
+        {/* Header */}
+        <div className="bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between sticky top-0 z-10">
+          <div className="flex items-center gap-3">
+            <button onClick={() => navigateTo('client_dashboard')} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 transition-colors">
+              <ChevronLeft className="w-5 h-5 text-slate-600" />
+            </button>
+            <h1 className="font-black text-slate-900 text-base">Uzman Profili</h1>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-amber-100 flex items-center justify-center"><Award className="w-4 h-4 text-amber-500" /></div>
+            <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center"><span className="text-xs font-bold text-slate-600">C</span></div>
+          </div>
+        </div>
+
+        <div className="max-w-5xl mx-auto px-6 py-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Sol - Terapist Bilgisi */}
+          <div className="lg:col-span-2 space-y-4">
+            {/* Kart */}
+            <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm">
+              <div className="flex items-start gap-4">
+                <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-violet-600 to-purple-600 flex items-center justify-center text-white font-black text-2xl shadow-lg shrink-0">
+                  {therapistProfile.title ? therapistProfile.title.split(' ').pop().charAt(0) : 'B'}
+                </div>
+                <div className="flex-1">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="font-black text-slate-900 text-lg">{therapistProfile.title}</h2>
+                      <p className="text-sm text-slate-500">Uzman Klinik Psikolog</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="font-black text-slate-900 text-lg">{therapistProfile.rating}</span>
+                      <Star className="w-5 h-5 text-amber-400 fill-amber-400" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Danışan Devamlılığı */}
+            <div className="bg-emerald-50 border border-emerald-100 rounded-2xl px-5 py-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-emerald-500">💎</span>
+                <span className="text-sm font-semibold text-slate-700">Danışan Devamlılığı: <strong>7.0</strong></span>
+              </div>
+              <div className="w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center text-white text-xs font-bold cursor-pointer">i</div>
+            </div>
+
+            {/* En Yakın Randevu */}
+            {nextConfirmed ? (
+              <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm space-y-1">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-slate-500">En Yakın Randevu Tarihi</span>
+                  <span className="text-emerald-600 font-bold">
+                    {nextConfirmed.date === new Date().toISOString().split('T')[0] ? 'Bugün' : 'Yakında'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 text-slate-800">
+                  <Calendar className="w-4 h-4 text-violet-500" />
+                  <span className="font-bold">{new Date(nextConfirmed.date + 'T12:00:00').toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' })}</span>
+                  <span className="text-slate-400">·</span>
+                  <span className="text-slate-500 text-sm">{new Date(nextConfirmed.date + 'T12:00:00').toLocaleDateString('tr-TR', { weekday: 'long' })}</span>
+                  <span className="ml-auto font-bold">{nextConfirmed.time}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm flex items-center justify-between">
+                <span className="text-sm text-slate-500">Henüz randevunuz yok</span>
+                <button
+                  onClick={() => { setSelectedPackage(packages[0]); setSelectedBookingDate(new Date().toISOString().split('T')[0]); setShowTimeModal(true); }}
+                  className="text-sm text-violet-600 font-bold hover:underline"
+                >Randevu Al</button>
+              </div>
+            )}
+
+            {/* Uzman değiştir */}
+            <div className="bg-white rounded-2xl border border-gray-100 p-4 shadow-sm flex items-center justify-between">
+              <span className="text-sm text-slate-600">Uzmanı değiştirmek istiyor musun?</span>
+              <button className="text-sm text-emerald-600 font-bold bg-emerald-50 hover:bg-emerald-100 px-3 py-1 rounded-xl transition-colors">Değiştir</button>
+            </div>
+
+            {/* Uzmanlık etiketleri */}
+            <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm">
+              <div className="flex flex-wrap gap-2">
+                {specialtiesList.map((s, i) => (
+                  <span key={i} className="px-3 py-1 text-xs border border-violet-200 text-violet-600 rounded-full font-medium">{s}</span>
+                ))}
+              </div>
+            </div>
+
+            {/* Uzman Hakkında accordion */}
+            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+              <button
+                onClick={() => setBioOpen(o => !o)}
+                className="w-full flex items-center justify-between px-5 py-4 text-sm font-bold text-slate-800 hover:bg-gray-50 transition-colors"
+              >
+                Uzman Hakkında
+                <ChevronRight className={`w-4 h-4 text-slate-400 transition-transform ${bioOpen ? 'rotate-90' : ''}`} />
+              </button>
+              {bioOpen && (
+                <div className="px-5 pb-5 text-sm text-slate-500 leading-relaxed border-t border-gray-100 pt-4">
+                  {therapistProfile.bio || 'Uzman hakkında bilgi bulunmuyor.'}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Sağ - Paketler */}
+          <div className="lg:col-span-1">
+            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm sticky top-20">
+              <div className="px-5 py-4 border-b border-gray-100">
+                <h3 className="font-black text-slate-900">Seanslar ve Paketler</h3>
+              </div>
+              <div className="divide-y divide-gray-100">
+                {packages.map(pkg => (
+                  <div key={pkg.key} className="px-5 py-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="font-bold text-slate-800 text-sm">{pkg.label}</span>
+                      <button
+                        onClick={() => {
+                          setSelectedPackage(pkg);
+                          setSelectedBookingDate(new Date().toISOString().split('T')[0]);
+                          setSelectedBookingTime('');
+                          setShowTimeModal(true);
+                        }}
+                        className="bg-violet-700 hover:bg-violet-800 text-white text-xs font-bold px-4 py-1.5 rounded-full transition-all"
+                      >
+                        Seç
+                      </button>
+                    </div>
+                    {pkg.discountPrice && (
+                      <p className="text-xs text-slate-400 line-through">{pkg.price.toLocaleString('tr-TR')}.00₺</p>
+                    )}
+                    <p className="text-sm font-black text-slate-900">
+                      {(pkg.discountPrice || pkg.price).toLocaleString('tr-TR')}.00₺
+                      <span className="text-xs font-normal text-slate-400">/50dk</span>
+                    </p>
+                    {pkg.perSession && (
+                      <p className="text-xs text-violet-600 font-semibold mt-0.5">Seans {pkg.perSession.toLocaleString('tr-TR')}₺</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* SAAT SEÇİM MODALİ */}
+        {showTimeModal && (
+          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden">
+              {/* Modal başlık */}
+              <div className="flex items-center justify-between px-6 py-5 border-b border-gray-100">
+                <h3 className="font-black text-slate-900 text-base">Randevu Saati Seçiniz</h3>
+                <button onClick={() => setShowTimeModal(false)} className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100 text-slate-500">✕</button>
+              </div>
+
+              <div className="px-6 py-5">
+                {/* En yakın tarih bilgisi */}
+                <div className="flex items-center justify-between mb-5">
+                  <div>
+                    <p className="text-xs text-slate-500 mb-0.5">En Yakın Randevu Tarihi</p>
+                    <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+                      <Calendar className="w-3.5 h-3.5 text-violet-500" />
+                      {selectedBookingDate && new Date(selectedBookingDate + 'T12:00:00').toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                      {selectedBookingTime && <span className="ml-1">{selectedBookingTime}</span>}
+                    </div>
+                  </div>
+                  {selectedBookingDate && selectedBookingTime && (
+                    <button
+                      onClick={() => { setShowTimeModal(false); navigateTo('checkout'); }}
+                      className="bg-violet-700 hover:bg-violet-800 text-white text-sm font-bold px-5 py-2 rounded-xl transition-all"
+                    >
+                      Seç
+                    </button>
+                  )}
+                </div>
+
+                {/* Hafta navigasyonu */}
+                <div className="flex items-center gap-1 mb-4">
+                  <button
+                    onClick={() => setBookingWeekOffset(o => Math.max(0, o - 1))}
+                    disabled={bookingWeekOffset === 0}
+                    className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100 disabled:opacity-30 transition-colors shrink-0"
+                  >
+                    <ChevronLeft className="w-4 h-4 text-slate-600" />
+                  </button>
+                  <div className="flex-1 grid grid-cols-8 gap-0.5">
+                    {weekDays.map(day => (
+                      <button
+                        key={day.dateStr}
+                        onClick={() => { setSelectedBookingDate(day.dateStr); setSelectedBookingTime(''); }}
+                        className={`flex flex-col items-center py-2 px-1 rounded-xl transition-all ${
+                          selectedBookingDate === day.dateStr
+                            ? 'bg-violet-700 text-white'
+                            : 'hover:bg-gray-50 text-slate-600'
+                        }`}
+                      >
+                        <span className="text-[10px] font-bold">{day.dayAbbr}</span>
+                        <span className="text-sm font-black mt-0.5">{day.dayNum}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    onClick={() => setBookingWeekOffset(o => o + 1)}
+                    className="w-7 h-7 flex items-center justify-center rounded-full hover:bg-gray-100 transition-colors shrink-0"
+                  >
+                    <ChevronRight className="w-4 h-4 text-slate-600" />
+                  </button>
+                </div>
+
+                {/* Seçili tarih */}
+                {selectedBookingDate && (
+                  <p className="text-center text-xs font-bold text-violet-700 mb-3">
+                    {new Date(selectedBookingDate + 'T12:00:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}
+                  </p>
+                )}
+
+                {/* Saat slotları */}
+                <div className="grid grid-cols-3 gap-2">
+                  {allTimeSlots.map(time => {
+                    const avail = getAvailable(selectedBookingDate || weekDays[0]?.dateStr).includes(time);
+                    const selected = selectedBookingTime === time;
+                    return (
+                      <button
+                        key={time}
+                        disabled={!avail}
+                        onClick={() => setSelectedBookingTime(time)}
+                        className={`py-2.5 rounded-xl text-sm font-semibold transition-all ${
+                          selected
+                            ? 'bg-teal-100 text-teal-700 border-2 border-teal-400'
+                            : avail
+                              ? 'bg-gray-50 border border-gray-200 text-slate-700 hover:border-violet-300'
+                              : 'text-slate-300 cursor-not-allowed'
+                        }`}
+                      >
+                        {time}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // --- ÖDEME SAYFASI ---
+  if (currentPage === 'checkout') {
+    const fee = Number(therapistProfile.sessionFee) || 1000;
+    const totalPrice = selectedPackage
+      ? (selectedPackage.discountPrice || selectedPackage.price)
+      : fee;
+
+    return (
+      <div className="min-h-screen font-sans grid grid-cols-1 lg:grid-cols-2" style={{ backgroundColor: '#ece9f7' }}>
+        {/* SOL - Randevu Detayları */}
+        <div className="p-8 lg:p-12">
+          <button
+            onClick={() => navigateTo('therapist_profile')}
+            className="flex items-center gap-2 mb-8"
+          >
+            <ChevronLeft className="w-4 h-4 text-slate-500" />
+            <div className="flex items-center gap-1.5">
+              <img src="/logo.png" alt="Bengisu-AI" className="h-6 w-auto object-contain" />
+              <span className="font-black text-violet-700 text-sm">Bengisu-AI</span>
+            </div>
+          </button>
+
+          <h2 className="font-black text-slate-900 text-xl mb-5">Randevu Detayları</h2>
+
+          {/* Terapist kartı */}
+          <div className="bg-white rounded-2xl p-4 mb-4 flex items-center gap-3 shadow-sm">
+            <div className="w-14 h-14 rounded-xl bg-gradient-to-tr from-violet-600 to-purple-600 flex items-center justify-center text-white font-black text-xl shadow-md shrink-0">
+              {therapistProfile.title ? therapistProfile.title.split(' ').pop().charAt(0) : 'B'}
+            </div>
+            <div>
+              <p className="font-black text-slate-900">{therapistProfile.title}</p>
+              <p className="text-xs text-slate-500">Uzman Klinik Psikolog</p>
+            </div>
+          </div>
+
+          {/* Detaylar */}
+          <div className="bg-white rounded-2xl p-5 mb-4 shadow-sm">
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-sm font-bold text-slate-700">Detaylar</span>
+              <button
+                onClick={() => { setShowTimeModal(true); navigateTo('therapist_profile'); }}
+                className="text-xs text-violet-600 font-bold hover:underline"
+              >Değiştir</button>
+            </div>
+            <div className="flex items-center gap-2 text-sm text-slate-700 mb-2">
+              <Calendar className="w-3.5 h-3.5 text-violet-500" />
+              <span className="font-semibold">
+                {selectedBookingDate && new Date(selectedBookingDate + 'T12:00:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric', weekday: 'long' })}
+              </span>
+              <span className="ml-auto font-bold">{selectedBookingTime}</span>
+            </div>
+            <div className="flex items-center gap-2 text-sm text-slate-500">
+              <Globe className="w-3.5 h-3.5 text-violet-500" />
+              <span>Seans Dili</span>
+              <span className="ml-auto font-semibold text-slate-700">Türkçe</span>
+            </div>
+          </div>
+
+          {/* İndirim Kuponu */}
+          <div className="border-2 border-dashed border-violet-300 rounded-2xl p-5 mb-4">
+            <div className="flex items-center gap-2 mb-2">
+              <span className="text-violet-500">🎁</span>
+              <span className="text-sm font-black text-violet-700">İndirim Kuponunu Gir</span>
+            </div>
+            <p className="text-xs text-slate-500 mb-3">İndirim kuponunu girerek seansını indirimli şekilde kullan.</p>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="İndirim Kodunuzu Giriniz"
+                value={checkoutDiscountCode}
+                onChange={e => setCheckoutDiscountCode(e.target.value)}
+                className="flex-1 px-3 py-2.5 text-sm border border-violet-200 bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-300/40"
+              />
+              <button className="px-4 py-2.5 text-sm font-bold text-violet-600 hover:text-violet-800 transition-colors">Uygula</button>
+            </div>
+          </div>
+
+          {/* Uyarı */}
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-4">
+            <div className="flex items-start gap-2">
+              <span className="text-amber-500 shrink-0">ℹ</span>
+              <div className="text-xs text-slate-600 leading-relaxed">
+                <strong>Satın aldığınız her bir seans adeti için 14 gün kullanım süresi bulunmaktadır.</strong>
+                <br />Örnek: 4'lü paket kullanım süresi 4×14 Gün = 56 Gün'dür.
+              </div>
+            </div>
+          </div>
+
+          {/* Seans Kuralları */}
+          <div className="bg-white rounded-2xl p-5 shadow-sm">
+            <h4 className="text-sm font-black text-slate-800 mb-3">Seans Kuralları</h4>
+            <ul className="space-y-1.5 text-xs text-slate-500 leading-relaxed">
+              <li>• Terapi seansı süresi 50 dakikadır.</li>
+              <li>• Seans başlamadan en az 24 saat önce iptal bildirimi yapılmadığında seans ücreti iade edilmez.</li>
+              <li>• Terapist, seansa 10 dakika geç kalındığında seansı iptal etme hakkını saklı tutar.</li>
+              <li>• Teknik problemler nedeniyle bağlantı sağlanamadığı durumlarda seans yeniden planlanır.</li>
+            </ul>
+          </div>
+        </div>
+
+        {/* SAĞ - Ödeme */}
+        <div className="bg-white p-8 lg:p-12">
+          <h2 className="font-black text-slate-900 text-xl mb-5">Ödeme Tipi Seç</h2>
+
+          {/* Ödeme tipi */}
+          <div className="grid grid-cols-3 gap-3 mb-6">
+            {[
+              { key: 'card', label: 'Kredi/Banka\nKartı', icon: '💳' },
+              { key: 'paycell', label: 'Paycell ile\nÖde', icon: '📱' },
+              { key: 'vodafone', label: 'Vodafone Pay\nile Faturana\nYansıt', icon: '🔴' },
+            ].map(pt => (
+              <button
+                key={pt.key}
+                onClick={() => setCheckoutPaymentType(pt.key)}
+                className={`p-3 border-2 rounded-xl text-xs font-semibold text-center transition-all leading-snug ${
+                  checkoutPaymentType === pt.key
+                    ? 'border-violet-500 bg-violet-50 text-violet-700'
+                    : 'border-gray-200 text-slate-600 hover:border-gray-300'
+                }`}
+              >
+                <div className="text-lg mb-1">{pt.icon}</div>
+                {pt.label}
+              </button>
+            ))}
+          </div>
+
+          <h3 className="font-black text-slate-900 text-base mb-3">Ödeme Yöntemi</h3>
+
+          {/* Kayıtlı kart */}
+          <div className="border-2 border-violet-200 bg-violet-50/30 rounded-xl p-4 flex items-center gap-3 mb-3">
+            <div className="w-10 h-7 bg-gray-800 rounded-md flex items-center justify-center shrink-0">
+              <span className="text-white text-[8px] font-black">TROY</span>
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold text-slate-800">Canan Öz</p>
+              <p className="text-xs text-slate-400">•••• •••• •••• 4242</p>
+            </div>
+            <div className="w-5 h-5 rounded-full bg-violet-700 flex items-center justify-center shrink-0">
+              <Check className="w-3 h-3 text-white" />
+            </div>
+          </div>
+
+          {/* Yeni kart ekle */}
+          <button className="w-full border border-gray-200 rounded-xl p-3.5 flex items-center gap-2 text-sm font-semibold text-slate-600 hover:bg-gray-50 transition-colors mb-6">
+            <div className="w-5 h-5 rounded-full border-2 border-gray-400 flex items-center justify-center">
+              <Plus className="w-3 h-3 text-gray-400" />
+            </div>
+            Yeni Kart Ekle
+          </button>
+
+          {/* Ücret */}
+          <div className="flex items-center justify-between text-sm mb-5 py-3 border-t border-gray-100">
+            <span className="text-slate-500">Seans Ücreti</span>
+            <span className="font-black text-slate-900 text-base">{totalPrice.toLocaleString('tr-TR')}.00₺</span>
+          </div>
+
+          {/* Sözleşme onay */}
+          <label className="flex items-start gap-3 mb-5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={checkoutAgreed}
+              onChange={e => setCheckoutAgreed(e.target.checked)}
+              className="mt-0.5 accent-violet-700"
+            />
+            <span className="text-xs text-slate-500 leading-relaxed">
+              <span className="text-violet-600 font-semibold cursor-pointer hover:underline">Mesafeli Satış Sözleşmesi</span>'ni okudum ve kabul ediyorum.
+            </span>
+          </label>
+
+          {/* Ödeme Yap butonu */}
+          <button
+            onClick={checkoutBooking}
+            disabled={!checkoutAgreed || bookingLoading}
+            className={`w-full py-3.5 rounded-xl text-sm font-black transition-all ${
+              checkoutAgreed && !bookingLoading
+                ? 'bg-violet-700 hover:bg-violet-800 text-white shadow-lg'
+                : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+            }`}
+          >
+            {bookingLoading ? 'İşleniyor...' : 'Ödeme Yap'}
+          </button>
+
+          {/* Güvenli ödeme */}
+          <div className="mt-5 flex flex-col items-center gap-3">
+            <div className="flex items-center gap-1.5 text-xs text-emerald-600 font-semibold">
+              <Shield className="w-3.5 h-3.5" /> Güvenli Ödeme
+            </div>
+            <div className="flex items-center gap-3">
+              {['iyzico', 'MC', 'VISA', 'AMEX', 'TROY'].map(logo => (
+                <div key={logo} className="px-2 py-1 bg-gray-100 rounded text-[10px] font-black text-slate-500">{logo}</div>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
