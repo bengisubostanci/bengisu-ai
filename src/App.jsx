@@ -110,18 +110,46 @@ export default function App() {
   const [quizAnswers, setQuizAnswers] = useState({ topics: [], experience: '', sessionType: '', gender: '', budget: '' });
   const [therapistFilter, setTherapistFilter] = useState({ specialty: '', gender: '', budget: '' });
   const [selectedListTherapist, setSelectedListTherapist] = useState(null);
+  const [clientProfile, setClientProfile] = useState(null);
+  const [clientProfileForm, setClientProfileForm] = useState({ first_name: '', last_name: '', email: '', phone: '', birth_date: '', gender: '' });
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [registerName, setRegisterName] = useState('');
+  const [registerEmail, setRegisterEmail] = useState('');
+  const [registerPassword, setRegisterPassword] = useState('');
+  const [registerConfirm, setRegisterConfirm] = useState('');
+  const [registerError, setRegisterError] = useState('');
+  const [registerLoading, setRegisterLoading] = useState(false);
+  const [registerSuccess, setRegisterSuccess] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) {
         setAuthUser(session.user);
+        const metaRole = session.user.user_metadata?.role;
         const savedRole = localStorage.getItem('userRole');
-        if (!savedRole) {
+        const role = (metaRole === 'therapist' || metaRole === 'client') ? metaRole : savedRole;
+        if (!role) {
           setCurrentPage('role_select');
+        } else {
+          setUserRole(role);
+          localStorage.setItem('userRole', role);
+          if (role === 'client') {
+            loadClientProfile(session.user);
+            if (!localStorage.getItem('hasSeenQuiz')) {
+              setQuizStep(0);
+              setQuizAnswers({ topics: [], experience: '', sessionType: '', gender: '', budget: '' });
+              setCurrentPage('onboarding_quiz');
+            }
+          } else if (role === 'therapist') {
+            loadProfileFromSupabase(session.user);
+          }
         }
-        // currentPage zaten useState lazy initializer'dan doğru şekilde yüklendi
       } else {
-        // Geçerli session yok — temizle ve anasayfaya gönder
         localStorage.removeItem('userRole');
         localStorage.removeItem('currentPage');
         setCurrentPage('home');
@@ -131,10 +159,33 @@ export default function App() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session?.user) {
         setAuthUser(session.user);
+        const metaRole = session.user.user_metadata?.role;
         const savedRole = localStorage.getItem('userRole');
-        if (savedRole) {
-          setUserRole(savedRole);
-          // currentPage zaten doğru yüklendi, değiştirme
+        // user_metadata.role (kayıt anında yazılır) → localStorage → role_select
+        const role = (metaRole === 'therapist' || metaRole === 'client') ? metaRole : savedRole;
+        if (role) {
+          setUserRole(role);
+          localStorage.setItem('userRole', role);
+          if (role === 'client') {
+            loadClientProfile(session.user);
+            if (event === 'SIGNED_IN') {
+              if (!localStorage.getItem('hasSeenQuiz')) {
+                setQuizStep(0);
+                setQuizAnswers({ topics: [], experience: '', sessionType: '', gender: '', budget: '' });
+                setCurrentPage('onboarding_quiz');
+                localStorage.setItem('currentPage', 'client_dashboard');
+              } else {
+                setCurrentPage('client_dashboard');
+                localStorage.setItem('currentPage', 'client_dashboard');
+              }
+            }
+          } else if (role === 'therapist') {
+            loadProfileFromSupabase(session.user);
+            if (event === 'SIGNED_IN') {
+              setCurrentPage('dashboard');
+              localStorage.setItem('currentPage', 'dashboard');
+            }
+          }
         } else {
           setCurrentPage('role_select');
         }
@@ -149,6 +200,7 @@ export default function App() {
   }, []);
 
   const handleGoogleLogin = async () => {
+    if (userRole) localStorage.setItem('userRole', userRole);
     await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: window.location.origin }
@@ -191,23 +243,75 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [activeTab]);
 
-  const loadProfileFromSupabase = async () => {
-    if (supabase && supabase.from) {
-      try {
-        const { data, error } = await supabase
-          .from('therapists_nosql')
-          .select('*')
-          .limit(1)
-          .single();
-        if (!error && data) {
-          setTherapistProfile(data.profile_data || data);
-        }
-      } catch (e) {}
+  const loadProfileFromSupabase = async (user) => {
+    const u = user || authUser;
+    if (!u) return;
+    const { data, error } = await supabase
+      .from('therapists_nosql')
+      .select('*')
+      .eq('user_id', u.id)
+      .single();
+    if (!error && data) {
+      setTherapistProfile(data.profile_data || data);
+    } else {
+      // Yeni terapist — profil henüz yok, boş form göster
+      setTherapistProfile({ title: '', bio: '', specialties: '', sessionFee: '', rating: '5.0', isPublic: true });
     }
   };
 
+  const loadClientProfile = async (user) => {
+    if (!user) return;
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', user.id)
+      .single();
+
+    if (error && error.code === 'PGRST116') {
+      // Profil yok — Google bilgileriyle oluştur
+      const nameParts = (user.user_metadata?.full_name || '').split(' ');
+      const first = nameParts[0] || '';
+      const last = nameParts.slice(1).join(' ') || '';
+      const newProfile = { id: user.id, full_name: user.user_metadata?.full_name || '', first_name: first, last_name: last, email: user.email, role: 'client' };
+      await supabase.from('profiles').insert([newProfile]);
+      setClientProfile(newProfile);
+      setClientProfileForm({ first_name: first, last_name: last, email: user.email, phone: '', birth_date: '', gender: '' });
+    } else if (!error && data) {
+      setClientProfile(data);
+      setClientProfileForm({
+        first_name: data.first_name || '',
+        last_name: data.last_name || '',
+        email: data.email || user.email || '',
+        phone: data.phone || '',
+        birth_date: data.birth_date || '',
+        gender: data.gender || '',
+      });
+    }
+  };
+
+  const saveClientProfile = async () => {
+    if (!authUser) return;
+    setProfileSaving(true);
+    const { error } = await supabase.from('profiles').upsert({
+      id: authUser.id,
+      first_name: clientProfileForm.first_name,
+      last_name: clientProfileForm.last_name,
+      full_name: `${clientProfileForm.first_name} ${clientProfileForm.last_name}`.trim(),
+      email: authUser.email,
+      phone: clientProfileForm.phone,
+      birth_date: clientProfileForm.birth_date || null,
+      gender: clientProfileForm.gender,
+      role: 'client',
+    });
+    if (!error) {
+      setClientProfile(prev => ({ ...prev, ...clientProfileForm, full_name: `${clientProfileForm.first_name} ${clientProfileForm.last_name}`.trim() }));
+      setProfileSaved(true);
+      setTimeout(() => setProfileSaved(false), 3000);
+    }
+    setProfileSaving(false);
+  };
+
   useEffect(() => {
-    loadProfileFromSupabase();
     loadAppointments();
   }, []);
 
@@ -344,28 +448,67 @@ export default function App() {
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
+    if (!authUser) return;
     setIsSavingProfile(true);
     setProfileSaveSuccess(false);
-    try {
-      if (supabase && supabase.from) {
-        await supabase
-          .from('therapists_nosql')
-          .upsert([{ id: 'bengisu-profile-static-id', title: therapistProfile.title, profile_data: therapistProfile, updated_at: new Date().toISOString() }]);
-      }
-    } catch (err) {}
-    setTimeout(() => {
-      setIsSavingProfile(false);
+    const { error } = await supabase
+      .from('therapists_nosql')
+      .upsert([{
+        id: authUser.id,
+        user_id: authUser.id,
+        title: therapistProfile.title,
+        profile_data: therapistProfile,
+        updated_at: new Date().toISOString()
+      }], { onConflict: 'user_id' });
+    setIsSavingProfile(false);
+    if (!error) {
       setProfileSaveSuccess(true);
       setTimeout(() => setProfileSaveSuccess(false), 3000);
-    }, 800);
+    } else {
+      alert('Profil kaydedilemedi: ' + error.message);
+    }
   };
 
-  const handleLoginAction = () => {
-    if (userRole === 'therapist') {
-      navigateTo('dashboard');
-    } else {
-      navigateTo('client_dashboard');
+  const handleLoginAction = async (e) => {
+    e.preventDefault();
+    if (!loginEmail || !loginPassword) { setLoginError('E-posta ve şifre gerekli.'); return; }
+    setLoginLoading(true);
+    setLoginError('');
+    const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail, password: loginPassword });
+    if (error) {
+      setLoginError('Giriş başarısız: ' + (error.message === 'Invalid login credentials' ? 'E-posta veya şifre hatalı.' : error.message));
+    } else if (data?.user) {
+      // Rolü kayıt sırasında yazılan user_metadata'dan al, toggle'dan değil
+      const metaRole = data.user.user_metadata?.role;
+      if (metaRole === 'therapist' || metaRole === 'client') {
+        localStorage.setItem('userRole', metaRole);
+      } else {
+        // Eski hesaplar için fallback: toggle seçimi
+        localStorage.setItem('userRole', userRole);
+      }
     }
+    setLoginLoading(false);
+  };
+
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    if (!registerName || !registerEmail || !registerPassword) { setRegisterError('Tüm alanları doldurun.'); return; }
+    if (registerPassword !== registerConfirm) { setRegisterError('Şifreler eşleşmiyor.'); return; }
+    if (registerPassword.length < 6) { setRegisterError('Şifre en az 6 karakter olmalı.'); return; }
+    setRegisterLoading(true);
+    setRegisterError('');
+    const { error } = await supabase.auth.signUp({
+      email: registerEmail,
+      password: registerPassword,
+      options: { data: { full_name: registerName, role: userRole } }
+    });
+    if (error) {
+      setRegisterError(error.message === 'User already registered' ? 'Bu e-posta zaten kayıtlı.' : error.message);
+    } else {
+      localStorage.setItem('userRole', userRole);
+      setRegisterSuccess(true);
+    }
+    setRegisterLoading(false);
   };
 
   const handleSeansOdasıBaslat = async (patientId) => {
@@ -447,7 +590,8 @@ export default function App() {
     setBookingLoading(true);
     try {
       const { error } = await supabase.from('appointments').insert([{
-        patient_name: 'Canan Öz',
+        user_id: authUser?.id,
+        patient_name: authUser?.user_metadata?.full_name || authUser?.email || 'Danışan',
         therapist_id: therapistProfile.title,
         date: newAppointment.date,
         time: newAppointment.time,
@@ -468,7 +612,8 @@ export default function App() {
     setBookingLoading(true);
     try {
       const { error } = await supabase.from('appointments').insert([{
-        patient_name: 'Canan Öz',
+        user_id: authUser?.id,
+        patient_name: authUser?.user_metadata?.full_name || authUser?.email || 'Danışan',
         therapist_id: therapistProfile.title,
         date: selectedBookingDate,
         time: selectedBookingTime,
@@ -810,6 +955,7 @@ export default function App() {
                   <button onClick={() => setHomeSection('about')} className="text-xs text-slate-500 hover:text-slate-800 font-medium">Hakkımızda</button>
                   <button onClick={() => setHomeSection('how')} className="text-xs text-slate-500 hover:text-slate-800 font-medium">Nasıl Çalışır</button>
                   <button onClick={() => navigateTo('login')} className="text-xs text-slate-500 hover:text-slate-800 font-medium">Giriş Yap</button>
+                  <button onClick={() => navigateTo('register')} className="text-xs bg-violet-700 hover:bg-violet-800 text-white font-bold px-4 py-1.5 rounded-full transition-all">Kayıt Ol</button>
                 </div>
               </div>
             </footer>
@@ -835,51 +981,51 @@ export default function App() {
           <div className="bg-white rounded-3xl p-8 shadow-2xl">
             <div className="flex flex-col items-center mb-8">
               <img src="/logo.png" alt="Bengisu-AI" className="w-12 h-auto object-contain mb-4" />
-              <h1 className="text-2xl font-black text-slate-900">Klinik Giriş</h1>
-              <p className="text-sm text-slate-400 mt-1">Güvenli yapay zeka terapi portalı</p>
+              <h1 className="text-2xl font-black text-slate-900">Giriş Yap</h1>
+              <p className="text-sm text-slate-400 mt-1">Hesabına güvenli giriş yap</p>
             </div>
 
-            <div className="space-y-4">
+            <form onSubmit={handleLoginAction} className="space-y-4">
               <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl">
-                <button
-                  type="button"
-                  onClick={() => setUserRole('therapist')}
-                  className={`py-2.5 text-sm font-bold rounded-xl transition-all ${userRole === 'therapist' ? 'bg-white text-indigo-600 shadow-md' : 'text-slate-500 hover:text-slate-800'}`}
-                >
+                <button type="button" onClick={() => setUserRole('therapist')} className={`py-2.5 text-sm font-bold rounded-xl transition-all ${userRole === 'therapist' ? 'bg-white text-indigo-600 shadow-md' : 'text-slate-500 hover:text-slate-800'}`}>
                   Terapist
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setUserRole('client')}
-                  className={`py-2.5 text-sm font-bold rounded-xl transition-all ${userRole === 'client' ? 'bg-white text-indigo-600 shadow-md' : 'text-slate-500 hover:text-slate-800'}`}
-                >
+                <button type="button" onClick={() => setUserRole('client')} className={`py-2.5 text-sm font-bold rounded-xl transition-all ${userRole === 'client' ? 'bg-white text-indigo-600 shadow-md' : 'text-slate-500 hover:text-slate-800'}`}>
                   Danışan
                 </button>
               </div>
 
+              {loginError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold rounded-xl">{loginError}</div>
+              )}
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">E-Posta</label>
                 <input
-                  type="text"
+                  type="email"
+                  value={loginEmail}
+                  onChange={e => setLoginEmail(e.target.value)}
+                  placeholder="ornek@mail.com"
                   className="w-full px-4 py-3 text-sm border border-slate-200 bg-slate-50 text-slate-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:bg-white transition-all"
-                  defaultValue={userRole === 'therapist' ? "psk@bengisu.com" : "canan@oz.com"}
                 />
               </div>
               <div>
                 <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Şifre</label>
                 <input
                   type="password"
+                  value={loginPassword}
+                  onChange={e => setLoginPassword(e.target.value)}
+                  placeholder="••••••••"
                   className="w-full px-4 py-3 text-sm border border-slate-200 bg-slate-50 text-slate-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:bg-white transition-all"
-                  defaultValue="********"
                 />
               </div>
 
               <button
-                onClick={handleLoginAction}
-                className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3.5 rounded-xl text-sm font-bold transition-all shadow-lg flex items-center justify-center gap-2"
+                type="submit"
+                disabled={loginLoading}
+                className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white py-3.5 rounded-xl text-sm font-bold transition-all shadow-lg flex items-center justify-center gap-2"
               >
-                {userRole === 'therapist' ? 'Klinik Hesabımla Giriş' : 'Danışan Portalına Giriş'}
-                <ChevronRight className="w-4 h-4" />
+                {loginLoading ? 'Giriş yapılıyor...' : 'Giriş Yap'}
+                {!loginLoading && <ChevronRight className="w-4 h-4" />}
               </button>
 
               <div className="relative flex items-center py-1">
@@ -889,6 +1035,7 @@ export default function App() {
               </div>
 
               <button
+                type="button"
                 onClick={handleGoogleLogin}
                 className="w-full flex items-center justify-center gap-3 border-2 border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-700 py-3 rounded-xl text-sm font-bold transition-all"
               >
@@ -901,7 +1048,107 @@ export default function App() {
                 </svg>
                 Google ile Giriş Yap
               </button>
+
+              <p className="text-center text-xs text-slate-400 pt-1">
+                Hesabın yok mu?{' '}
+                <button type="button" onClick={() => navigateTo('register')} className="text-indigo-600 font-bold hover:text-indigo-800">
+                  Kayıt Ol
+                </button>
+              </p>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- KAYIT OL ---
+  if (currentPage === 'register') {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-indigo-950 via-slate-900 to-violet-950 flex items-center justify-center p-4 font-sans">
+        <div className="w-full max-w-md">
+          <button onClick={() => navigateTo('home')} className="mb-6 flex items-center gap-2 text-slate-400 hover:text-white transition-colors text-sm font-medium">
+            <ChevronLeft className="w-4 h-4" /> Ana Sayfaya Dön
+          </button>
+
+          <div className="bg-white rounded-3xl p-8 shadow-2xl">
+            <div className="flex flex-col items-center mb-8">
+              <img src="/logo.png" alt="Bengisu-AI" className="w-12 h-auto object-contain mb-4" />
+              <h1 className="text-2xl font-black text-slate-900">Hesap Oluştur</h1>
+              <p className="text-sm text-slate-400 mt-1">Ücretsiz hesabını oluştur, hemen başla</p>
             </div>
+
+            {registerSuccess ? (
+              <div className="text-center space-y-4">
+                <div className="w-16 h-16 rounded-full bg-emerald-100 flex items-center justify-center mx-auto">
+                  <CheckCircle className="w-8 h-8 text-emerald-600" />
+                </div>
+                <h3 className="font-black text-slate-900 text-lg">Neredeyse tamam!</h3>
+                <p className="text-sm text-slate-500 leading-relaxed">
+                  <span className="font-bold text-slate-700">{registerEmail}</span> adresine bir doğrulama e-postası gönderdik. Linke tıklayarak hesabını aktif et.
+                </p>
+                <button onClick={() => navigateTo('login')} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-xl text-sm font-bold transition-all mt-2">
+                  Giriş Sayfasına Git
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleRegister} className="space-y-4">
+                <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl">
+                  <button type="button" onClick={() => setUserRole('therapist')} className={`py-2.5 text-sm font-bold rounded-xl transition-all ${userRole === 'therapist' ? 'bg-white text-indigo-600 shadow-md' : 'text-slate-500 hover:text-slate-800'}`}>
+                    Terapist
+                  </button>
+                  <button type="button" onClick={() => setUserRole('client')} className={`py-2.5 text-sm font-bold rounded-xl transition-all ${userRole === 'client' ? 'bg-white text-indigo-600 shadow-md' : 'text-slate-500 hover:text-slate-800'}`}>
+                    Danışan
+                  </button>
+                </div>
+
+                {registerError && (
+                  <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold rounded-xl">{registerError}</div>
+                )}
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Ad Soyad</label>
+                  <input type="text" value={registerName} onChange={e => setRegisterName(e.target.value)} placeholder="Adın Soyadın" className="w-full px-4 py-3 text-sm border border-slate-200 bg-slate-50 text-slate-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:bg-white transition-all" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">E-Posta</label>
+                  <input type="email" value={registerEmail} onChange={e => setRegisterEmail(e.target.value)} placeholder="ornek@mail.com" className="w-full px-4 py-3 text-sm border border-slate-200 bg-slate-50 text-slate-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:bg-white transition-all" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Şifre</label>
+                  <input type="password" value={registerPassword} onChange={e => setRegisterPassword(e.target.value)} placeholder="En az 6 karakter" className="w-full px-4 py-3 text-sm border border-slate-200 bg-slate-50 text-slate-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:bg-white transition-all" />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Şifre Tekrar</label>
+                  <input type="password" value={registerConfirm} onChange={e => setRegisterConfirm(e.target.value)} placeholder="Şifreni tekrar gir" className="w-full px-4 py-3 text-sm border border-slate-200 bg-slate-50 text-slate-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:bg-white transition-all" />
+                </div>
+
+                <button type="submit" disabled={registerLoading} className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white py-3.5 rounded-xl text-sm font-bold transition-all shadow-lg">
+                  {registerLoading ? 'Hesap oluşturuluyor...' : 'Kayıt Ol'}
+                </button>
+
+                <div className="relative flex items-center py-1">
+                  <div className="flex-1 border-t border-slate-200"></div>
+                  <span className="px-3 text-xs text-slate-400 font-medium">veya</span>
+                  <div className="flex-1 border-t border-slate-200"></div>
+                </div>
+
+                <button type="button" onClick={handleGoogleLogin} className="w-full flex items-center justify-center gap-3 border-2 border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 text-slate-700 py-3 rounded-xl text-sm font-bold transition-all">
+                  <svg width="18" height="18" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+                    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+                    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+                    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+                    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.18 1.48-4.97 2.29-8.16 2.29-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+                    <path fill="none" d="M0 0h48v48H0z"/>
+                  </svg>
+                  Google ile Kayıt Ol
+                </button>
+
+                <p className="text-center text-xs text-slate-400 pt-1">
+                  Zaten hesabın var mı?{' '}
+                  <button type="button" onClick={() => navigateTo('login')} className="text-indigo-600 font-bold hover:text-indigo-800">Giriş Yap</button>
+                </p>
+              </form>
+            )}
           </div>
         </div>
       </div>
@@ -924,7 +1171,12 @@ export default function App() {
           </div>
           <div className="grid grid-cols-2 gap-4">
             <button
-              onClick={() => { localStorage.setItem('userRole', 'therapist'); setUserRole('therapist'); navigateTo('dashboard'); }}
+              onClick={async () => {
+                localStorage.setItem('userRole', 'therapist');
+                setUserRole('therapist');
+                await supabase.auth.updateUser({ data: { role: 'therapist' } });
+                navigateTo('dashboard');
+              }}
               className="p-6 border-2 border-slate-200 hover:border-indigo-400 bg-white hover:bg-indigo-50/40 rounded-2xl flex flex-col items-center gap-3 transition-all group"
             >
               <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-lg group-hover:scale-105 transition-transform">
@@ -936,9 +1188,10 @@ export default function App() {
               </div>
             </button>
             <button
-              onClick={() => {
+              onClick={async () => {
                 localStorage.setItem('userRole', 'client');
                 setUserRole('client');
+                await supabase.auth.updateUser({ data: { role: 'client' } });
                 if (localStorage.getItem('hasSeenQuiz')) {
                   navigateTo('client_dashboard');
                 } else {
@@ -1306,7 +1559,7 @@ export default function App() {
     const completedCount = clientHomework.filter(h => h.done).length;
     const totalCount = clientHomework.length;
     const progressPercent = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-    const myAppointments = appointments.filter(a => a.patient_name === 'Canan Öz');
+    const myAppointments = appointments.filter(a => a.user_id === authUser?.id);
     const todayStr = new Date().toISOString().split('T')[0];
     const timeSlots = ['09:00', '10:00', '11:00', '12:00', '14:00', '15:00', '16:00', '17:00'];
     const statusBadge = (s) => s === 'pending' ? 'bg-amber-50 text-amber-700 border border-amber-200' : s === 'confirmed' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-600 border border-rose-200';
@@ -1402,9 +1655,13 @@ export default function App() {
           {/* Kullanıcı */}
           <div className="px-4 py-3 border-t border-gray-100">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center text-violet-700 font-black text-sm shrink-0">C</div>
+              <div className="w-8 h-8 rounded-full bg-violet-100 flex items-center justify-center text-violet-700 font-black text-sm shrink-0">
+                {(clientProfile?.first_name || authUser?.user_metadata?.full_name || 'D').charAt(0).toUpperCase()}
+              </div>
               <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-800 truncate">Canan Öz</p>
+                <p className="text-xs font-bold text-slate-800 truncate">
+                  {clientProfile?.full_name || authUser?.user_metadata?.full_name || 'Danışan'}
+                </p>
                 <p className="text-[10px] text-slate-400">Danışan</p>
               </div>
               <button onClick={handleSignOut} className="ml-auto text-gray-400 hover:text-rose-500 transition-colors shrink-0" title="Çıkış Yap">
@@ -1422,7 +1679,7 @@ export default function App() {
             <div className="p-8 max-w-5xl">
               <div className="mb-8">
                 <h1 className="text-2xl font-black text-slate-900">Ana Sayfa</h1>
-                <p className="text-sm text-slate-500 mt-0.5">Hoş geldiniz, Canan Öz</p>
+                <p className="text-sm text-slate-500 mt-0.5">Hoş geldiniz, {clientProfile?.first_name || authUser?.user_metadata?.full_name || 'Danışan'}</p>
               </div>
 
               {/* Aktif seans kartı */}
@@ -1940,8 +2197,12 @@ export default function App() {
                     <div>
                       <div className="flex items-center justify-between mb-6">
                         <h2 className="text-base font-black text-slate-800">Profil Bilgileri</h2>
-                        <button className="bg-violet-700 hover:bg-violet-800 text-white text-sm font-bold px-6 py-2 rounded-xl transition-all">
-                          Kaydet
+                        <button
+                          onClick={saveClientProfile}
+                          disabled={profileSaving}
+                          className="bg-violet-700 hover:bg-violet-800 text-white text-sm font-bold px-6 py-2 rounded-xl transition-all disabled:opacity-60 flex items-center gap-2"
+                        >
+                          {profileSaving ? 'Kaydediliyor...' : profileSaved ? '✓ Kaydedildi' : 'Kaydet'}
                         </button>
                       </div>
                       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -1950,17 +2211,17 @@ export default function App() {
                           <div className="grid grid-cols-2 gap-4">
                             <div>
                               <label className="text-xs text-slate-500 block mb-1.5">İsim</label>
-                              <input defaultValue="Canan" className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" />
+                              <input value={clientProfileForm.first_name} onChange={e => setClientProfileForm(f => ({ ...f, first_name: e.target.value }))} className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" />
                             </div>
                             <div>
                               <label className="text-xs text-slate-500 block mb-1.5">Soyisim</label>
-                              <input defaultValue="Öz" className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" />
+                              <input value={clientProfileForm.last_name} onChange={e => setClientProfileForm(f => ({ ...f, last_name: e.target.value }))} className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" />
                             </div>
                           </div>
                           <p className="text-xs text-slate-400 -mt-2">Lütfen bilgileri latin alfabesi ile girin.</p>
                           <div>
                             <label className="text-xs text-slate-500 block mb-1.5">E-posta</label>
-                            <input defaultValue="canan@oz.com" type="email" className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50 text-slate-400 cursor-not-allowed" readOnly />
+                            <input value={clientProfileForm.email} type="email" className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl bg-gray-50 text-slate-400 cursor-not-allowed" readOnly />
                           </div>
                           <div>
                             <label className="text-xs text-slate-500 block mb-1.5">Telefon Numarası</label>
@@ -1968,13 +2229,13 @@ export default function App() {
                               <div className="flex items-center gap-1 px-3 py-2.5 border border-gray-200 rounded-xl bg-white text-sm font-semibold text-slate-700 shrink-0">
                                 +90 <ChevronRight className="w-3 h-3 text-slate-400 rotate-90" />
                               </div>
-                              <input defaultValue="555 000 00 00" className="flex-1 px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" />
+                              <input value={clientProfileForm.phone} onChange={e => setClientProfileForm(f => ({ ...f, phone: e.target.value }))} className="flex-1 px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" placeholder="555 000 00 00" />
                             </div>
                           </div>
                           <div>
                             <label className="text-xs text-slate-500 block mb-1.5">Cinsiyet</label>
                             <div className="relative">
-                              <select className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl appearance-none bg-white focus:outline-none focus:ring-2 focus:ring-violet-400/20 text-slate-500">
+                              <select value={clientProfileForm.gender} onChange={e => setClientProfileForm(f => ({ ...f, gender: e.target.value }))} className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl appearance-none bg-white focus:outline-none focus:ring-2 focus:ring-violet-400/20 text-slate-700">
                                 <option value="">Cinsiyet Seçiniz</option>
                                 <option>Kadın</option>
                                 <option>Erkek</option>
@@ -1985,7 +2246,7 @@ export default function App() {
                           </div>
                           <div>
                             <label className="text-xs text-slate-500 block mb-1.5">Doğum Günü</label>
-                            <input type="date" className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" />
+                            <input type="date" value={clientProfileForm.birth_date} onChange={e => setClientProfileForm(f => ({ ...f, birth_date: e.target.value }))} className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" />
                           </div>
                         </div>
 
