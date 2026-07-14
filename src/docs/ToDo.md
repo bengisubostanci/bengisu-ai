@@ -19,18 +19,18 @@
 - [ ] Supabase `users` veya `profiles` tablosuna kullanıcı adı/soyadı kaydet
 
 ### 3. Gerçek Ödeme Entegrasyonu
-- [ ] İyzico veya Stripe entegrasyonu araştır ve karar ver
-- [ ] Ödeme gateway'ini entegre et
-- [ ] Checkout sayfasındaki form gerçek ödeme akışına bağla
-- [ ] Başarılı ödeme sonrası `payment_status: 'paid'` güncelle
-- [ ] Başarısız ödeme durumunu handle et
+- [x] İyzico veya Stripe entegrasyonu araştır ve karar ver → **Stripe seçildi**
+- [x] Ödeme gateway'ini entegre et → **Stripe + Edge Function (`bright-function`)**
+- [x] Checkout sayfasındaki form gerçek ödeme akışına bağla → **Payment Element mount**
+- [x] Başarılı ödeme sonrası `payment_status: 'paid'` güncelle
+- [ ] Başarısız ödeme durumunu handle et (kullanıcıya hata mesajı göster)
 
 ### 4. KVKK / Gizlilik
-- [ ] Kayıt / ilk giriş sırasında açık rıza onayı al (checkbox + modal)
-- [ ] Gizlilik Politikası sayfasını gerçek hukuki metinle doldur (şu an placeholder)
+- [x] Kayıt / ilk giriş sırasında açık rıza onayı al → **kayıt formunda zorunlu checkbox**
+- [ ] Gizlilik Politikası sayfasını gerçek hukuki metinle doldur
 - [ ] Kullanım Şartları sayfasını doldur
-- [ ] KVKK aydınlatma metni ekle
-- [ ] "Verilerimi sil" talebi için mekanizma oluştur
+- [x] KVKK aydınlatma metni ekle → **tam sayfa + 10 bölüm (2026-07-14)**
+- [x] "Verilerimi sil" talebi için mekanizma oluştur → **Ayarlar → Gizlilik'te e-posta linki**
 
 ---
 
@@ -43,10 +43,11 @@
 - [ ] Avatar yükleme (Supabase Storage)
 
 ### 6. Terapist Veritabanı
-- [ ] `therapists` tablosu oluştur (şu an mock veri kullanılıyor)
-- [ ] `MOCK_THERAPISTS` sabit verisini Supabase tablosundan çek
-- [ ] Terapist listesi filtrelerini gerçek DB sorgusuyla çalıştır
-- [ ] Terapist profil sayfasını seçilen terapistin verisine bağla (şu an hep aynı profil açılıyor)
+- [x] `therapists_nosql` tablosu var — `profile_data` JSON kolonu (2026-07-14)
+- [x] `loadTherapistList()` ile Supabase'den gerçek terapist verisi çekiliyor (2026-07-14)
+- [x] Terapist profil sayfası ve checkout seçilen terapistin verisine bağlı (2026-07-14)
+- [ ] Terapist listesi filtrelerini gerçek DB sorgusuyla çalıştır (şu an client-side filter)
+- [ ] DB boşsa MOCK_THERAPISTS fallback yerine "terapist bulunamadı" mesajı göster
 
 ### 7. E-posta Bildirimleri
 - [ ] Supabase Edge Functions kur
@@ -105,6 +106,15 @@
 
 ## Tamamlananlar ✅
 
+- [x] Sekme değişince sayfa sıfırlanma hatası — `hasNavigatedOnSignIn` ref ile düzeltildi (2026-07-14)
+- [x] Stripe ödeme entegrasyonu — Edge Function + Payment Element + test onaylandı (2026-07-14)
+- [x] Gerçek terapist listesi — `therapists_nosql` tablosundan çekiliyor (2026-07-14)
+- [x] Anasayfa yeniden tasarım — Fraunces font, animasyonlu blob, wavy step çizgisi (2026-07-14)
+- [x] Anasayfa renk paleti — terapötik mavi (`#071828`, `#38bdf8`) (2026-07-14)
+- [x] KVKK Aydınlatma Metni sayfası — 10 bölüm, tam hukuki metin (2026-07-14)
+- [x] Kayıt formuna KVKK onay checkbox'ı eklendi (2026-07-14)
+- [x] Ayarlar → Gizlilik & KVKK sekmesi güncellendi (2026-07-14)
+- [x] Navbar "Dashboard" butonu kaldırıldı (2026-07-14)
 - [x] Randevu onay butonu düzeltmesi
 - [x] Refresh redirect sorunu (localStorage + lazy useState + INITIAL_SESSION)
 - [x] Anasayfa Terappin tarzı yeniden tasarım
@@ -116,3 +126,10 @@
 - [x] Onboarding quiz (5 adım, skip seçeneği)
 - [x] Terapist listesi (filtreler, kart görünümü)
 - [x] İlk giriş akışı (quiz → liste → profil → checkout)
+- [x] Rol atama hatası — `user_metadata.role` önceliği, toggle'dan bağımsız
+- [x] role_select → `supabase.auth.updateUser` ile kalıcı kayıt
+- [x] SIGNED_IN sonrası doğru dashboard'a yönlendirme (terapist/danışan)
+- [x] WebRTC — iki taraf aynı oda ID'sine (`apt.id`) bağlanıyor
+- [x] WebRTC — `client-ready` sinyali ile geç katılım sorunu çözüldü
+- [x] Terapist "Randevu Talepleri" → onaylı randevulardan "Seansı Başlat" butonu
+- [x] `vite.config.js` — yerel ağ erişimi için `host: true`
