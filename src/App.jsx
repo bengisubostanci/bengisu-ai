@@ -534,7 +534,16 @@ export default function App() {
       }
       setIsCameraActive(true);
     } catch (err) {
-      setCameraError("Kamera donanımınız aktif değil ya da izin verilmedi.");
+      console.error('getUserMedia failed:', err.name, err.message);
+      const messages = {
+        NotAllowedError: 'Kamera/mikrofon izni reddedildi. Adres çubuğundaki kilit simgesine tıklayıp izin verin.',
+        PermissionDeniedError: 'Kamera/mikrofon izni reddedildi. Adres çubuğundaki kilit simgesine tıklayıp izin verin.',
+        NotFoundError: 'Kamera veya mikrofon bulunamadı. Cihazınızda bağlı bir kamera/mikrofon olduğundan emin olun.',
+        DevicesNotFoundError: 'Kamera veya mikrofon bulunamadı. Cihazınızda bağlı bir kamera/mikrofon olduğundan emin olun.',
+        NotReadableError: 'Kamera veya mikrofon başka bir uygulama tarafından kullanılıyor olabilir.',
+        TrackStartError: 'Kamera veya mikrofon başka bir uygulama tarafından kullanılıyor olabilir.',
+      };
+      setCameraError(messages[err.name] || `Kamera donanımınız aktif değil ya da izin verilmedi. (${err.name || 'Bilinmeyen hata'})`);
     }
   };
 
