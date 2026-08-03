@@ -135,6 +135,16 @@ export default function App() {
   const [registerLoading, setRegisterLoading] = useState(false);
   const [registerSuccess, setRegisterSuccess] = useState(false);
 
+  // Terapist onay süreci
+  const [therapistStatus, setTherapistStatus] = useState(null);
+  const [diplomaPath, setDiplomaPath] = useState(null);
+  const [diplomaFile, setDiplomaFile] = useState(null);
+  const [diplomaUploading, setDiplomaUploading] = useState(false);
+  const [diplomaUploadError, setDiplomaUploadError] = useState('');
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [pendingTherapists, setPendingTherapists] = useState([]);
+  const [pendingTherapistsLoading, setPendingTherapistsLoading] = useState(false);
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) {
@@ -155,7 +165,10 @@ export default function App() {
               setCurrentPage('onboarding_quiz');
             }
           } else if (role === 'therapist') {
-            loadProfileFromSupabase(session.user);
+            checkIsAdmin(session.user);
+            loadProfileFromSupabase(session.user).then(status => {
+              if (status !== 'approved') setCurrentPage('pending_approval');
+            });
           }
         }
       } else {
@@ -190,12 +203,14 @@ export default function App() {
               }
             }
           } else if (role === 'therapist') {
-            loadProfileFromSupabase(session.user);
-            if (event === 'SIGNED_IN' && !hasNavigatedOnSignIn.current) {
-              hasNavigatedOnSignIn.current = true;
-              setCurrentPage('dashboard');
-              localStorage.setItem('currentPage', 'dashboard');
-            }
+            checkIsAdmin(session.user);
+            loadProfileFromSupabase(session.user).then(status => {
+              if (event === 'SIGNED_IN' && !hasNavigatedOnSignIn.current) {
+                hasNavigatedOnSignIn.current = true;
+                setCurrentPage(status === 'approved' ? 'dashboard' : 'pending_approval');
+                localStorage.setItem('currentPage', 'dashboard');
+              }
+            });
           }
         } else {
           setCurrentPage('role_select');
@@ -257,7 +272,7 @@ export default function App() {
 
   const loadProfileFromSupabase = async (user) => {
     const u = user || authUser;
-    if (!u) return;
+    if (!u) return 'pending';
     const { data, error } = await supabase
       .from('therapists_nosql')
       .select('*')
@@ -265,10 +280,71 @@ export default function App() {
       .single();
     if (!error && data) {
       setTherapistProfile(data.profile_data || data);
+      setTherapistStatus(data.status || 'pending');
+      setDiplomaPath(data.diploma_path || null);
+      return data.status || 'pending';
     } else {
       // Yeni terapist — profil henüz yok, boş form göster
       setTherapistProfile({ title: '', bio: '', specialties: '', sessionFee: '', rating: '5.0', isPublic: true });
+      setTherapistStatus('pending');
+      setDiplomaPath(null);
+      return 'pending';
     }
+  };
+
+  const checkIsAdmin = async (user) => {
+    const u = user || authUser;
+    if (!u) { setIsAdmin(false); return false; }
+    const { data } = await supabase.from('admin_users').select('user_id').eq('user_id', u.id).maybeSingle();
+    const admin = !!data;
+    setIsAdmin(admin);
+    return admin;
+  };
+
+  const uploadDiploma = async () => {
+    if (!diplomaFile || !authUser) return;
+    setDiplomaUploading(true);
+    setDiplomaUploadError('');
+    const ext = diplomaFile.name.split('.').pop();
+    const path = `${authUser.id}/diploma.${ext}`;
+    const { error: uploadError } = await supabase.storage
+      .from('therapist-documents')
+      .upload(path, diplomaFile, { upsert: true });
+    if (uploadError) {
+      setDiplomaUploadError('Yükleme başarısız: ' + uploadError.message);
+      setDiplomaUploading(false);
+      return;
+    }
+    const { error: dbError } = await supabase
+      .from('therapists_nosql')
+      .upsert([{ user_id: authUser.id, title: therapistProfile.title || '', profile_data: therapistProfile, diploma_path: path }], { onConflict: 'user_id' });
+    if (dbError) {
+      setDiplomaUploadError('Kayıt başarısız: ' + dbError.message);
+    } else {
+      setDiplomaPath(path);
+    }
+    setDiplomaUploading(false);
+  };
+
+  const loadPendingTherapists = async () => {
+    setPendingTherapistsLoading(true);
+    const { data, error } = await supabase
+      .from('therapists_nosql')
+      .select('*')
+      .eq('status', 'pending');
+    setPendingTherapists(!error && data ? data : []);
+    setPendingTherapistsLoading(false);
+  };
+
+  const reviewTherapist = async (userId, newStatus) => {
+    await supabase.from('therapists_nosql').update({ status: newStatus }).eq('user_id', userId);
+    setPendingTherapists(prev => prev.filter(t => t.user_id !== userId));
+  };
+
+  const viewDiploma = async (path) => {
+    if (!path) return;
+    const { data } = await supabase.storage.from('therapist-documents').createSignedUrl(path, 3600);
+    if (data?.signedUrl) window.open(data.signedUrl, '_blank');
   };
 
   const loadTherapistList = async () => {
@@ -1294,6 +1370,11 @@ export default function App() {
                 <p className="text-sm text-slate-500 leading-relaxed">
                   <span className="font-bold text-slate-700">{registerEmail}</span> adresine bir doğrulama e-postası gönderdik. Linke tıklayarak hesabını aktif et.
                 </p>
+                {userRole === 'therapist' && (
+                  <p className="text-xs text-indigo-600 bg-indigo-50 border border-indigo-100 rounded-xl p-3 leading-relaxed">
+                    Hesabını aktifleştirdikten sonra diploma/lisans belgeni yükleyeceksin — ekibimiz onayladıktan sonra terapist paneline erişebileceksin.
+                  </p>
+                )}
                 <button onClick={() => navigateTo('login')} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-xl text-sm font-bold transition-all mt-2">
                   Giriş Sayfasına Git
                 </button>
@@ -1394,7 +1475,9 @@ export default function App() {
                 localStorage.setItem('userRole', 'therapist');
                 setUserRole('therapist');
                 await supabase.auth.updateUser({ data: { role: 'therapist' } });
-                navigateTo('dashboard');
+                await checkIsAdmin(authUser);
+                const status = await loadProfileFromSupabase(authUser);
+                navigateTo(status === 'approved' ? 'dashboard' : 'pending_approval');
               }}
               className="p-6 border-2 border-slate-200 hover:border-indigo-400 bg-white hover:bg-indigo-50/40 rounded-2xl flex flex-col items-center gap-3 transition-all group"
             >
@@ -1433,6 +1516,59 @@ export default function App() {
           <button onClick={handleSignOut} className="w-full mt-6 text-sm text-slate-400 hover:text-rose-500 font-medium transition-colors">
             Farklı hesapla giriş yap
           </button>
+        </div>
+      </div>
+    );
+  }
+
+  // --- TERAPİST ONAY BEKLEME EKRANI ---
+  if (currentPage === 'pending_approval' || (currentPage === 'dashboard' && userRole === 'therapist' && therapistStatus && therapistStatus !== 'approved')) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-indigo-950 via-slate-900 to-violet-950 flex items-center justify-center p-4 font-sans">
+        <div className="w-full max-w-md bg-white rounded-3xl p-8 shadow-2xl text-center space-y-5">
+          <img src="/logo.png" alt="Bengisu-AI" className="w-12 h-auto object-contain mx-auto" />
+          {therapistStatus === 'rejected' ? (
+            <>
+              <div className="w-16 h-16 rounded-full bg-rose-100 flex items-center justify-center mx-auto">
+                <AlertCircle className="w-8 h-8 text-rose-600" />
+              </div>
+              <h1 className="text-xl font-black text-slate-900">Başvurunuz Reddedildi</h1>
+              <p className="text-sm text-slate-500 leading-relaxed">Terapist başvurunuz incelendi ve şu an onaylanmadı. Detaylı bilgi için destek ekibimizle iletişime geçebilirsiniz.</p>
+            </>
+          ) : diplomaPath ? (
+            <>
+              <div className="w-16 h-16 rounded-full bg-amber-100 flex items-center justify-center mx-auto">
+                <Clock className="w-8 h-8 text-amber-600" />
+              </div>
+              <h1 className="text-xl font-black text-slate-900">Başvurunuz İnceleniyor</h1>
+              <p className="text-sm text-slate-500 leading-relaxed">Belgeniz alındı, ekibimiz en kısa sürede inceleyip sonucu bildirecek.</p>
+            </>
+          ) : (
+            <>
+              <div className="w-16 h-16 rounded-full bg-indigo-100 flex items-center justify-center mx-auto">
+                <FileText className="w-8 h-8 text-indigo-600" />
+              </div>
+              <h1 className="text-xl font-black text-slate-900">Diploma/Lisans Belgeni Yükle</h1>
+              <p className="text-sm text-slate-500 leading-relaxed">Terapist olarak devam edebilmek için diploma veya lisans belgeni yüklemen ve ekibimizin onaylaması gerekiyor.</p>
+              {diplomaUploadError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold rounded-xl text-left">{diplomaUploadError}</div>
+              )}
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png"
+                onChange={e => setDiplomaFile(e.target.files?.[0] || null)}
+                className="w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-bold"
+              />
+              <button
+                onClick={uploadDiploma}
+                disabled={!diplomaFile || diplomaUploading}
+                className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white py-3 rounded-xl text-sm font-bold transition-all"
+              >
+                {diplomaUploading ? 'Yükleniyor...' : 'Belgeyi Yükle'}
+              </button>
+            </>
+          )}
+          <button onClick={handleSignOut} className="w-full text-slate-400 hover:text-slate-600 text-xs font-semibold pt-2">Çıkış Yap</button>
         </div>
       </div>
     );
@@ -1492,6 +1628,20 @@ export default function App() {
               >
                 <Edit3 className="w-4 h-4" /> Profilim
               </button>
+              {isAdmin && (
+                <button
+                  onClick={() => { navigateTo('dashboard', 'admin_approvals'); loadPendingTherapists(); }}
+                  className={`w-full px-4 py-3 rounded-xl text-sm text-left flex items-center gap-3 transition-all ${activeTab === 'admin_approvals' ? 'bg-indigo-600 text-white font-bold shadow-lg' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}
+                >
+                  <ShieldAlert className="w-4 h-4" />
+                  <span>Terapist Onayları</span>
+                  {pendingTherapists.length > 0 && (
+                    <span className="ml-auto bg-amber-500 text-white text-[10px] font-black rounded-full w-5 h-5 flex items-center justify-center shrink-0">
+                      {pendingTherapists.length}
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
             <div className="p-3.5 bg-white/5 border border-white/10 rounded-xl text-xs font-semibold text-slate-400 truncate">
               {therapistProfile.title}
@@ -1771,6 +1921,49 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {isAdmin && activeTab === 'admin_approvals' && (
+              <div className="max-w-4xl mx-auto space-y-6">
+                <div>
+                  <h2 className="text-2xl font-black text-slate-900">Terapist Onayları</h2>
+                  <p className="text-sm text-slate-400 mt-1">Onay bekleyen terapist başvurularını inceleyin</p>
+                </div>
+                {pendingTherapistsLoading ? (
+                  <p className="text-sm text-slate-400">Yükleniyor...</p>
+                ) : pendingTherapists.length === 0 ? (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-400">
+                    Onay bekleyen başvuru yok.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {pendingTherapists.map(t => (
+                      <div key={t.user_id} className="bg-white border border-slate-200 rounded-2xl p-5 flex items-center justify-between gap-4 shadow-sm">
+                        <div>
+                          <h4 className="font-extrabold text-base text-slate-900">{t.profile_data?.title || t.title || 'İsimsiz Başvuru'}</h4>
+                          <p className="text-sm text-slate-500">{t.profile_data?.specialties || '—'}</p>
+                          <p className="text-xs text-slate-400 mt-1">Seans Ücreti: {t.profile_data?.sessionFee || '—'} TL</p>
+                          {t.diploma_path ? (
+                            <button onClick={() => viewDiploma(t.diploma_path)} className="text-xs text-indigo-600 font-bold hover:underline mt-1">
+                              Belgeyi Görüntüle
+                            </button>
+                          ) : (
+                            <p className="text-xs text-amber-600 font-semibold mt-1">Belge henüz yüklenmedi</p>
+                          )}
+                        </div>
+                        <div className="flex gap-2 shrink-0">
+                          <button onClick={() => reviewTherapist(t.user_id, 'approved')} className="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold px-4 py-2.5 rounded-xl transition-all">
+                            Onayla
+                          </button>
+                          <button onClick={() => reviewTherapist(t.user_id, 'rejected')} className="bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-sm font-bold px-4 py-2.5 rounded-xl transition-all">
+                            Reddet
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </main>
