@@ -165,9 +165,8 @@ export default function App() {
               setCurrentPage('onboarding_quiz');
             }
           } else if (role === 'therapist') {
-            checkIsAdmin(session.user);
-            loadProfileFromSupabase(session.user).then(status => {
-              if (status !== 'approved') setCurrentPage('pending_approval');
+            Promise.all([checkIsAdmin(session.user), loadProfileFromSupabase(session.user)]).then(([admin, status]) => {
+              if (!admin && status !== 'approved') setCurrentPage('pending_approval');
             });
           }
         }
@@ -203,11 +202,10 @@ export default function App() {
               }
             }
           } else if (role === 'therapist') {
-            checkIsAdmin(session.user);
-            loadProfileFromSupabase(session.user).then(status => {
+            Promise.all([checkIsAdmin(session.user), loadProfileFromSupabase(session.user)]).then(([admin, status]) => {
               if (event === 'SIGNED_IN' && !hasNavigatedOnSignIn.current) {
                 hasNavigatedOnSignIn.current = true;
-                setCurrentPage(status === 'approved' ? 'dashboard' : 'pending_approval');
+                setCurrentPage(admin || status === 'approved' ? 'dashboard' : 'pending_approval');
                 localStorage.setItem('currentPage', 'dashboard');
               }
             });
@@ -1475,9 +1473,9 @@ export default function App() {
                 localStorage.setItem('userRole', 'therapist');
                 setUserRole('therapist');
                 await supabase.auth.updateUser({ data: { role: 'therapist' } });
-                await checkIsAdmin(authUser);
+                const admin = await checkIsAdmin(authUser);
                 const status = await loadProfileFromSupabase(authUser);
-                navigateTo(status === 'approved' ? 'dashboard' : 'pending_approval');
+                navigateTo(admin || status === 'approved' ? 'dashboard' : 'pending_approval');
               }}
               className="p-6 border-2 border-slate-200 hover:border-indigo-400 bg-white hover:bg-indigo-50/40 rounded-2xl flex flex-col items-center gap-3 transition-all group"
             >
@@ -1522,7 +1520,7 @@ export default function App() {
   }
 
   // --- TERAPİST ONAY BEKLEME EKRANI ---
-  if (currentPage === 'pending_approval' || (currentPage === 'dashboard' && userRole === 'therapist' && therapistStatus && therapistStatus !== 'approved')) {
+  if (!isAdmin && (currentPage === 'pending_approval' || (currentPage === 'dashboard' && userRole === 'therapist' && therapistStatus && therapistStatus !== 'approved'))) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-indigo-950 via-slate-900 to-violet-950 flex items-center justify-center p-4 font-sans">
         <div className="w-full max-w-md bg-white rounded-3xl p-8 shadow-2xl text-center space-y-5">
