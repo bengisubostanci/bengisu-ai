@@ -317,7 +317,7 @@ export default function App() {
     }
     const { error: dbError } = await supabase
       .from('therapists_nosql')
-      .upsert([{ user_id: authUser.id, title: therapistProfile.title || '', profile_data: therapistProfile, diploma_path: path }], { onConflict: 'user_id' });
+      .upsert([{ id: authUser.id, user_id: authUser.id, title: therapistProfile.title || '', profile_data: therapistProfile, diploma_path: path }], { onConflict: 'user_id' });
     if (dbError) {
       setDiplomaUploadError('Kayıt başarısız: ' + dbError.message);
     } else {
