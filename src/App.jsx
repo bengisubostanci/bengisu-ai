@@ -71,7 +71,8 @@ export default function App() {
     specialties: "Anksiyete, Panik Bozukluk, OKB, Depresyon",
     sessionFee: "1200",
     rating: "4.9",
-    isPublic: true
+    isPublic: true,
+    weeklyAvailability: {}
   });
 
   const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -1888,6 +1889,50 @@ export default function App() {
                         <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Biyografi</label>
                         <textarea rows="5" value={therapistProfile.bio} onChange={(e) => setTherapistProfile({...therapistProfile, bio: e.target.value})} className="w-full px-4 py-3 text-sm border border-slate-200 bg-slate-50 text-slate-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:bg-white transition-all leading-relaxed resize-none"></textarea>
                       </div>
+
+                      <div className="pt-4 border-t border-slate-100">
+                        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Haftalık Uygunluk</label>
+                        <p className="text-xs text-slate-400 mb-3">Danışanların randevu alabileceği gün ve saatleri seç. Boş bıraktığın günlerde randevu alınamaz.</p>
+                        <div className="space-y-2">
+                          {[
+                            { key: 'monday', label: 'Pazartesi' },
+                            { key: 'tuesday', label: 'Salı' },
+                            { key: 'wednesday', label: 'Çarşamba' },
+                            { key: 'thursday', label: 'Perşembe' },
+                            { key: 'friday', label: 'Cuma' },
+                            { key: 'saturday', label: 'Cumartesi' },
+                            { key: 'sunday', label: 'Pazar' },
+                          ].map(day => {
+                            const daySlots = therapistProfile.weeklyAvailability?.[day.key] || [];
+                            const toggleSlot = (time) => {
+                              const current = therapistProfile.weeklyAvailability?.[day.key] || [];
+                              const next = current.includes(time) ? current.filter(t => t !== time) : [...current, time].sort();
+                              setTherapistProfile({
+                                ...therapistProfile,
+                                weeklyAvailability: { ...therapistProfile.weeklyAvailability, [day.key]: next }
+                              });
+                            };
+                            return (
+                              <div key={day.key} className="flex items-start gap-3 py-1.5">
+                                <span className="text-xs font-bold text-slate-500 w-20 shrink-0 pt-1.5">{day.label}</span>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {['10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00','20:00','21:00','22:00'].map(time => (
+                                    <button
+                                      key={time}
+                                      type="button"
+                                      onClick={() => toggleSlot(time)}
+                                      className={`text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-all ${daySlots.includes(time) ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-400 border-slate-200 hover:border-indigo-300'}`}
+                                    >
+                                      {time}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
                       <div className="pt-2 border-t border-slate-100 flex justify-end">
                         <button type="submit" disabled={isSavingProfile} className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold px-6 py-3 rounded-xl shadow-md flex items-center gap-2 transition-all">
                           <Save className="w-4 h-4" />
@@ -3397,9 +3442,12 @@ export default function App() {
     };
     const weekDays = getWeekDays();
     const allTimeSlots = ['10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00','20:00','21:00','22:00'];
+    const dayKeys = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
     const getAvailable = (dateStr) => {
       if (!dateStr) return [];
       const dow = new Date(dateStr + 'T12:00:00').getDay();
+      const custom = selectedListTherapist?.profileData?.weeklyAvailability?.[dayKeys[dow]];
+      if (custom !== undefined) return custom;
       return (dow === 0 || dow === 6) ? ['11:00','14:00','16:00'] : ['10:00','11:00','14:00','16:00','19:00'];
     };
     const availableSlots = getAvailable(selectedBookingDate || weekDays[0]?.dateStr);
