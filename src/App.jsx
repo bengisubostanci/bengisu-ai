@@ -873,7 +873,7 @@ export default function App() {
   const loadBookedSlots = async (therapistId, dateStr) => {
     if (!therapistId || !dateStr) { setBookedSlotsForDate([]); return; }
     const { data, error } = await supabase.rpc('get_booked_slots', { p_therapist_id: String(therapistId), p_date: dateStr });
-    setBookedSlotsForDate(!error && data ? data.map(r => r.time) : []);
+    setBookedSlotsForDate(!error && data ? data.map(r => r.slot_time) : []);
   };
 
   useEffect(() => {
@@ -905,7 +905,7 @@ export default function App() {
     // Ödeme başarılı — kaydetmeden önce bu slotun bu arada başka biri tarafından alınmadığını doğrula
     const therapistIdForBooking = selectedListTherapist?.id || therapistProfile.title;
     const { data: conflictTimes } = await supabase.rpc('get_booked_slots', { p_therapist_id: String(therapistIdForBooking), p_date: selectedBookingDate });
-    const conflicting = (conflictTimes || []).some(r => r.time === selectedBookingTime);
+    const conflicting = (conflictTimes || []).some(r => r.slot_time === selectedBookingTime);
     if (conflicting) {
       setStripeError('Bu saat az önce başka bir danışan tarafından alındı. Lütfen farklı bir saat seçin.');
       setBookingLoading(false);

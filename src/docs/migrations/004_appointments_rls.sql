@@ -24,8 +24,8 @@ create policy "update_own_or_therapist_or_admin" on appointments
 -- önce dolu saatleri görebilmek amacıyla) sadece tarih/saat döndüren,
 -- isim/not/ödeme bilgisi sızdırmayan dar bir fonksiyon:
 create or replace function get_booked_slots(p_therapist_id text, p_date text)
-returns table(time text) as $$
-  select a.time::text as time
+returns table(slot_time text) as $$
+  select a.time::text as slot_time
   from appointments a
   where a.therapist_id::text = p_therapist_id
     and a.date::text = p_date
