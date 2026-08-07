@@ -1017,8 +1017,19 @@ export default function App() {
             </div>
 
             <div style={{ display:'flex',gap:36 }}>
-              {['Nasıl Çalışır','Özellikler','Terapistler','SSS'].map(l => (
-                <button key={l} className="nav-link">{l}</button>
+              {[
+                { label: 'Nasıl Çalışır', id: 'nasil-calisir' },
+                { label: 'Özellikler', id: 'ozellikler' },
+                { label: 'Terapistler', action: () => navigateTo('therapist_list') },
+                { label: 'SSS', id: 'sss' },
+              ].map(item => (
+                <button
+                  key={item.label}
+                  className="nav-link"
+                  onClick={() => item.action ? item.action() : document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth' })}
+                >
+                  {item.label}
+                </button>
               ))}
             </div>
 
@@ -1080,7 +1091,7 @@ export default function App() {
         </section>
 
         {/* ── NASIL ÇALIŞIR ── */}
-        <section style={{ padding:'130px 28px',position:'relative' }}>
+        <section id="nasil-calisir" style={{ padding:'130px 28px',position:'relative' }}>
           <div style={{ maxWidth:1160,margin:'0 auto' }}>
             <div style={{ marginBottom:90 }}>
               <div style={{ display:'flex',alignItems:'center',gap:16,marginBottom:22 }}>
@@ -1122,7 +1133,7 @@ export default function App() {
         </section>
 
         {/* ── ÖZELLİKLER ── */}
-        <section style={{ padding:'120px 28px',backgroundColor:'rgba(14,165,233,.04)' }}>
+        <section id="ozellikler" style={{ padding:'120px 28px',backgroundColor:'rgba(14,165,233,.04)' }}>
           <div style={{ maxWidth:1160,margin:'0 auto' }}>
             <div style={{ marginBottom:60 }}>
               <div style={{ display:'flex',alignItems:'center',gap:16,marginBottom:22 }}>
@@ -1171,6 +1182,35 @@ export default function App() {
                 <div style={{ fontSize:15,color:'rgba(255,255,255,.42)',fontWeight:500 }}>{s.l}</div>
               </div>
             ))}
+          </div>
+        </section>
+
+        {/* ── SSS ── */}
+        <section id="sss" style={{ padding:'120px 28px' }}>
+          <div style={{ maxWidth:760,margin:'0 auto' }}>
+            <div style={{ marginBottom:60 }}>
+              <div style={{ display:'flex',alignItems:'center',gap:16,marginBottom:22 }}>
+                <div style={{ width:36,height:1,background:'rgba(255,255,255,.28)' }} />
+                <span style={{ fontSize:11,fontWeight:700,letterSpacing:'3.5px',color:'rgba(255,255,255,.38)',textTransform:'uppercase' }}>SSS</span>
+              </div>
+              <h2 className="fd" style={{ fontSize:'clamp(32px,4vw,48px)',fontWeight:700,lineHeight:1.15,color:'#fff' }}>
+                Sıkça sorulan<br /><em style={{ fontStyle:'italic',color:'#38bdf8' }}>sorular.</em>
+              </h2>
+            </div>
+            <div style={{ display:'flex',flexDirection:'column',gap:14 }}>
+              {[
+                { q: 'Seans ne kadar sürer?', a: 'Standart bir seans 50 dakikadır. Terapistiniz ile farklı süre üzerinde de anlaşabilirsiniz.' },
+                { q: 'Randevumu nasıl iptal edebilirim?', a: 'Seans Takvimi bölümünden randevunuzu en az 24 saat önce iptal edebilirsiniz.' },
+                { q: 'Ödeme güvenli mi?', a: 'Tüm ödemeler şifreli bağlantı üzerinden gerçekleştirilir. Kart bilgileriniz sistemimizde saklanmaz.' },
+                { q: 'Terapistimi değiştirebilir miyim?', a: 'Evet, istediğiniz zaman farklı bir terapist ile çalışmaya başlayabilirsiniz.' },
+                { q: 'Seans kaydediliyor mu?', a: 'Ses ve görüntü kayıtları saklanmaz. Yalnızca yazılı transkriptler güvenli şekilde arşivlenir.' },
+              ].map((item, i) => (
+                <div key={i} style={{ background:'rgba(255,255,255,.04)',border:'1px solid rgba(255,255,255,.07)',borderRadius:16,padding:'22px 26px' }}>
+                  <h4 style={{ fontSize:16,fontWeight:700,color:'#fff',marginBottom:8 }}>{item.q}</h4>
+                  <p style={{ fontSize:14,color:'rgba(255,255,255,.48)',lineHeight:1.7 }}>{item.a}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
 
