@@ -108,6 +108,7 @@ export default function App() {
   const [selectedPackage, setSelectedPackage] = useState(null);
   const [selectedBookingDate, setSelectedBookingDate] = useState('');
   const [selectedBookingTime, setSelectedBookingTime] = useState('');
+  const [bookedSlotsForDate, setBookedSlotsForDate] = useState([]);
   const [showTimeModal, setShowTimeModal] = useState(false);
   const [bookingWeekOffset, setBookingWeekOffset] = useState(0);
   const [checkoutDiscountCode, setCheckoutDiscountCode] = useState('');
@@ -866,6 +867,23 @@ export default function App() {
     setBookingLoading(false);
   };
 
+  // Danışan-terapist ilişkisi henüz kurulmamış olabileceği için (RLS altında
+  // ham appointments sorgusu başkasının randevusunu göstermez) dolu saatler
+  // güvenli bir RPC (get_booked_slots) üzerinden çekilir.
+  const loadBookedSlots = async (therapistId, dateStr) => {
+    if (!therapistId || !dateStr) { setBookedSlotsForDate([]); return; }
+    const { data, error } = await supabase.rpc('get_booked_slots', { p_therapist_id: String(therapistId), p_date: dateStr });
+    setBookedSlotsForDate(!error && data ? data.map(r => r.time) : []);
+  };
+
+  useEffect(() => {
+    if (currentPage !== 'therapist_profile') return;
+    const therapistId = selectedListTherapist?.id || therapistProfile.title;
+    const dateStr = selectedBookingDate || new Date().toISOString().split('T')[0];
+    loadBookedSlots(therapistId, dateStr);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentPage, selectedListTherapist, selectedBookingDate]);
+
   const checkoutBooking = async () => {
     if (!checkoutAgreed || !selectedBookingDate || !selectedBookingTime || !selectedPackage) return;
     if (!stripeRef.current || !stripeElementsRef.current) {
@@ -886,14 +904,9 @@ export default function App() {
     }
     // Ödeme başarılı — kaydetmeden önce bu slotun bu arada başka biri tarafından alınmadığını doğrula
     const therapistIdForBooking = selectedListTherapist?.id || therapistProfile.title;
-    const { data: conflicting } = await supabase
-      .from('appointments')
-      .select('id')
-      .eq('therapist_id', therapistIdForBooking)
-      .eq('date', selectedBookingDate)
-      .eq('time', selectedBookingTime)
-      .neq('status', 'cancelled');
-    if (conflicting && conflicting.length > 0) {
+    const { data: conflictTimes } = await supabase.rpc('get_booked_slots', { p_therapist_id: String(therapistIdForBooking), p_date: selectedBookingDate });
+    const conflicting = (conflictTimes || []).some(r => r.time === selectedBookingTime);
+    if (conflicting) {
       setStripeError('Bu saat az önce başka bir danışan tarafından alındı. Lütfen farklı bir saat seçin.');
       setBookingLoading(false);
       await loadAppointments();
@@ -3638,11 +3651,9 @@ export default function App() {
       const dow = new Date(dateStr + 'T12:00:00').getDay();
       const custom = profileData.weeklyAvailability?.[dayKeys[dow]];
       const base = custom !== undefined ? custom : ((dow === 0 || dow === 6) ? ['11:00','14:00','16:00'] : ['10:00','11:00','14:00','16:00','19:00']);
-      const therapistId = selectedListTherapist?.id || therapistProfile.title;
-      const bookedTimes = appointments
-        .filter(a => a.therapist_id === therapistId && a.date === dateStr && a.status !== 'cancelled')
-        .map(a => a.time);
-      return base.filter(t => !bookedTimes.includes(t));
+      // bookedSlotsForDate, bu tarih için ayrı bir useEffect + get_booked_slots RPC'siyle
+      // (RLS altında başkasının randevusunu görmek için güvenli tek yol) yükleniyor.
+      return base.filter(t => !bookedSlotsForDate.includes(t));
     };
     const availableSlots = getAvailable(selectedBookingDate || weekDays[0]?.dateStr);
 
