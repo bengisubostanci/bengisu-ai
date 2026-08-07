@@ -57,7 +57,7 @@ create policy "update_own_or_admin" on therapists_nosql
 
 -- 9. Kendi hesabını ilk admin yap (SENİN kendi auth UID'inle değiştir)
 -- UID'ini bulmak için: Supabase Dashboard → Authentication → Users → kendi e-postan → User UID kopyala
-insert into admin_users (user_id) values ('BURAYA_KENDI_UID_INI_YAZ');
+insert into admin_users (user_id) values ('ae997585-dcd1-4b85-8e1d-26a567a20183');
 
 -- 10. Belge (diploma/lisans) referansı için kolon
 alter table therapists_nosql
