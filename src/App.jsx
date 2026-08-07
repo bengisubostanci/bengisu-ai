@@ -143,6 +143,9 @@ export default function App() {
   const [diplomaFile, setDiplomaFile] = useState(null);
   const [diplomaUploading, setDiplomaUploading] = useState(false);
   const [diplomaUploadError, setDiplomaUploadError] = useState('');
+  const [photoFile, setPhotoFile] = useState(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoUploadError, setPhotoUploadError] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
   const [pendingTherapists, setPendingTherapists] = useState([]);
   const [pendingTherapistsLoading, setPendingTherapistsLoading] = useState(false);
@@ -334,6 +337,43 @@ export default function App() {
     }
     setDiplomaUploading(false);
   };
+
+  const uploadPhoto = async () => {
+    if (!photoFile || !authUser) return;
+    setPhotoUploading(true);
+    setPhotoUploadError('');
+    const ext = photoFile.name.split('.').pop();
+    const path = `${authUser.id}/photo.${ext}`;
+    const { error: uploadError } = await supabase.storage
+      .from('therapist-photos')
+      .upload(path, photoFile, { upsert: true });
+    if (uploadError) {
+      setPhotoUploadError('Yükleme başarısız: ' + uploadError.message);
+      setPhotoUploading(false);
+      return;
+    }
+    const { data: urlData } = supabase.storage.from('therapist-photos').getPublicUrl(path);
+    const updatedProfile = { ...therapistProfile, photoUrl: urlData?.publicUrl };
+    const { error: dbError } = await supabase
+      .from('therapists_nosql')
+      .upsert([{ id: authUser.id, user_id: authUser.id, title: updatedProfile.title || '', profile_data: updatedProfile }], { onConflict: 'user_id' });
+    if (dbError) {
+      setPhotoUploadError('Kayıt başarısız: ' + dbError.message);
+    } else {
+      setTherapistProfile(updatedProfile);
+    }
+    setPhotoUploading(false);
+  };
+
+  const renderTherapistAvatar = (title, photoUrl, sizeClass, textSizeClass) => (
+    photoUrl ? (
+      <img src={photoUrl} alt={title || 'Terapist'} className={`${sizeClass} rounded-2xl object-cover shadow-md shrink-0`} />
+    ) : (
+      <div className={`${sizeClass} rounded-2xl bg-gradient-to-tr from-violet-600 to-purple-600 flex items-center justify-center text-white font-black ${textSizeClass || 'text-xl'} shadow-md shrink-0`}>
+        {title ? title.split(' ').pop().charAt(0) : 'B'}
+      </div>
+    )
+  );
 
   const loadPendingTherapists = async () => {
     setPendingTherapistsLoading(true);
@@ -2011,6 +2051,33 @@ export default function App() {
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
                   <div className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
                     <form onSubmit={handleSaveProfile} className="space-y-5">
+                      <div>
+                        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Profil Fotoğrafı</label>
+                        <div className="flex items-center gap-4">
+                          {renderTherapistAvatar(therapistProfile.title, therapistProfile.photoUrl, 'w-16 h-16', 'text-2xl')}
+                          <div className="flex-1 space-y-2">
+                            {photoUploadError && (
+                              <p className="text-xs text-rose-600 font-semibold">{photoUploadError}</p>
+                            )}
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="file"
+                                accept=".jpg,.jpeg,.png,.webp"
+                                onChange={e => setPhotoFile(e.target.files?.[0] || null)}
+                                className="text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-bold"
+                              />
+                              <button
+                                type="button"
+                                onClick={uploadPhoto}
+                                disabled={!photoFile || photoUploading}
+                                className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold px-4 py-2 rounded-lg transition-all shrink-0"
+                              >
+                                {photoUploading ? 'Yükleniyor...' : 'Yükle'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
                           <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Unvan ve Tam İsim</label>
@@ -2089,9 +2156,7 @@ export default function App() {
                     <p className="text-xs font-bold text-slate-400 uppercase tracking-wider pl-1">Danışan Önizlemesi</p>
                     <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-600 flex items-center justify-center text-white font-black text-xl shadow-md">
-                          {therapistProfile.title ? therapistProfile.title.split(' ').pop().charAt(0) : 'B'}
-                        </div>
+                        {renderTherapistAvatar(therapistProfile.title, therapistProfile.photoUrl, 'w-12 h-12', 'text-xl')}
                         <div>
                           <h4 className="font-extrabold text-sm text-slate-900">{therapistProfile.title}</h4>
                           <span className="text-xs bg-indigo-50 border border-indigo-100 text-indigo-700 px-2 py-0.5 rounded-md font-bold">Klinik Psikolog</span>
@@ -2407,9 +2472,7 @@ export default function App() {
                     Terapistim
                   </h2>
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-violet-600 to-purple-600 flex items-center justify-center text-white font-black text-xl shadow-md">
-                      {therapistProfile.title ? therapistProfile.title.split(' ').pop().charAt(0) : 'B'}
-                    </div>
+                    {renderTherapistAvatar(therapistProfile.title, therapistProfile.photoUrl, 'w-12 h-12', 'text-xl')}
                     <div>
                       <h4 className="font-bold text-sm text-slate-900">{therapistProfile.title}</h4>
                       <div className="flex items-center gap-1 mt-0.5">
@@ -2527,9 +2590,7 @@ export default function App() {
                           <button onClick={() => setClientTab('appointments')} className="text-xs text-violet-600 font-bold hover:underline">Randevu Al</button>
                         </div>
                         <div className="flex items-center gap-3 p-3 border border-gray-100 rounded-xl">
-                          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-violet-600 to-purple-600 flex items-center justify-center text-white font-black shrink-0">
-                            {therapistProfile.title ? therapistProfile.title.split(' ').pop().charAt(0) : 'B'}
-                          </div>
+                          {renderTherapistAvatar(therapistProfile.title, therapistProfile.photoUrl, 'w-10 h-10', 'text-base')}
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-bold text-slate-900 truncate">{therapistProfile.title}</p>
                             <p className="text-xs text-slate-400">Uzman Klinik Psikolog</p>
@@ -2650,9 +2711,7 @@ export default function App() {
 
               <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm space-y-5">
                 <div className="flex items-center gap-3 pb-4 border-b border-gray-100">
-                  <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-violet-600 to-purple-600 flex items-center justify-center text-white font-black shadow-md">
-                    {therapistProfile.title ? therapistProfile.title.split(' ').pop().charAt(0) : 'B'}
-                  </div>
+                  {renderTherapistAvatar(therapistProfile.title, therapistProfile.photoUrl, 'w-11 h-11', 'text-base')}
                   <div>
                     <p className="font-bold text-sm text-slate-900">{therapistProfile.title}</p>
                     <p className="text-xs text-slate-400">Seans: {therapistProfile.sessionFee} TL · 50 dakika</p>
@@ -3280,9 +3339,7 @@ export default function App() {
                 <div className="p-6 space-y-4">
                   {/* Terapist bilgisi */}
                   <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl">
-                    <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-violet-600 to-purple-600 flex items-center justify-center text-white font-black text-sm shrink-0">
-                      {therapistProfile.title ? therapistProfile.title.split(' ').pop().charAt(0) : 'B'}
-                    </div>
+                    {renderTherapistAvatar(therapistProfile.title, therapistProfile.photoUrl, 'w-9 h-9', 'text-sm')}
                     <div>
                       <p className="text-sm font-bold text-slate-800">{therapistProfile.title}</p>
                       <p className="text-xs text-slate-400">Klinik Psikolog · 50 dakika</p>
@@ -3587,9 +3644,7 @@ export default function App() {
               {filtered.map(t => (
                 <div key={t.id} className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm hover:shadow-md hover:border-violet-200 transition-all">
                   <div className="flex items-start gap-4 mb-4">
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-violet-600 to-purple-500 flex items-center justify-center text-white font-black text-xl shadow-md shrink-0">
-                      {t.name.split(' ').pop().charAt(0)}
-                    </div>
+                    {renderTherapistAvatar(t.name, t.profileData?.photoUrl, 'w-14 h-14', 'text-xl')}
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="font-black text-slate-900 text-sm">{t.name}</h3>
@@ -3719,9 +3774,7 @@ export default function App() {
             {/* Kart */}
             <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm">
               <div className="flex items-start gap-4">
-                <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-violet-600 to-purple-600 flex items-center justify-center text-white font-black text-2xl shadow-lg shrink-0">
-                  {therapistProfile.title ? therapistProfile.title.split(' ').pop().charAt(0) : 'B'}
-                </div>
+                {renderTherapistAvatar(therapistProfile.title, therapistProfile.photoUrl, 'w-16 h-16', 'text-2xl')}
                 <div className="flex-1">
                   <div className="flex items-center justify-between">
                     <div>
@@ -3973,9 +4026,7 @@ export default function App() {
 
           {/* Terapist kartı */}
           <div className="bg-white rounded-2xl p-4 mb-4 flex items-center gap-3 shadow-sm">
-            <div className="w-14 h-14 rounded-xl bg-gradient-to-tr from-violet-600 to-purple-600 flex items-center justify-center text-white font-black text-xl shadow-md shrink-0">
-              {therapistProfile.title ? therapistProfile.title.split(' ').pop().charAt(0) : 'B'}
-            </div>
+            {renderTherapistAvatar(therapistProfile.title, therapistProfile.photoUrl, 'w-14 h-14', 'text-xl')}
             <div>
               <p className="font-black text-slate-900">{therapistProfile.title}</p>
               <p className="text-xs text-slate-500">Uzman Klinik Psikolog</p>
