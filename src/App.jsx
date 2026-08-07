@@ -146,6 +146,15 @@ export default function App() {
   const [pendingTherapists, setPendingTherapists] = useState([]);
   const [pendingTherapistsLoading, setPendingTherapistsLoading] = useState(false);
 
+  // Mesajlaşma
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatInput, setChatInput] = useState('');
+  const [chatSending, setChatSending] = useState(false);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [myClients, setMyClients] = useState([]);
+  const [activeChatClientId, setActiveChatClientId] = useState(null);
+  const messagesChannelRef = useRef(null);
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user) {
@@ -774,6 +783,66 @@ export default function App() {
       if (!error && data) setAppointments(data);
     } catch (e) {}
   };
+
+  const loadMyClients = async () => {
+    if (!authUser) return;
+    const mine = appointments.filter(a => a.therapist_id === authUser.id);
+    const seen = new Map();
+    mine.forEach(a => { if (!seen.has(a.user_id)) seen.set(a.user_id, a.patient_name); });
+    setMyClients(Array.from(seen, ([user_id, patient_name]) => ({ user_id, patient_name })));
+  };
+
+  const loadMessages = async (clientId, therapistId) => {
+    if (!clientId || !therapistId) { setChatMessages([]); return; }
+    setChatLoading(true);
+    const { data, error } = await supabase
+      .from('messages')
+      .select('*')
+      .eq('thread_client_id', clientId)
+      .eq('thread_therapist_id', therapistId)
+      .order('created_at', { ascending: true });
+    if (!error && data) setChatMessages(data);
+    setChatLoading(false);
+
+    if (messagesChannelRef.current) supabase.removeChannel(messagesChannelRef.current);
+    messagesChannelRef.current = supabase
+      .channel(`messages-${clientId}-${therapistId}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `thread_client_id=eq.${clientId}` },
+        payload => {
+          if (payload.new.thread_therapist_id === therapistId) {
+            setChatMessages(prev => [...prev, payload.new]);
+          }
+        }
+      )
+      .subscribe();
+  };
+
+  const sendMessage = async (clientId, therapistId) => {
+    if (!chatInput.trim() || !authUser || !clientId || !therapistId) return;
+    setChatSending(true);
+    const senderName = userRole === 'therapist' ? (therapistProfile.title || 'Terapist') : (authUser.user_metadata?.full_name || authUser.email || 'Danışan');
+    const { error } = await supabase.from('messages').insert([{
+      thread_client_id: clientId,
+      thread_therapist_id: therapistId,
+      sender_id: authUser.id,
+      sender_name: senderName,
+      body: chatInput.trim(),
+    }]);
+    if (!error) setChatInput('');
+    setChatSending(false);
+  };
+
+  useEffect(() => {
+    if (!authUser) return;
+    if (currentPage === 'client_dashboard' && clientTab === 'messages') {
+      const myTherapistId = appointments.find(a => a.user_id === authUser.id && a.status !== 'cancelled')?.therapist_id;
+      if (myTherapistId) loadMessages(authUser.id, myTherapistId);
+    }
+    if (currentPage === 'dashboard' && activeTab === 'messages') {
+      loadMyClients();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentPage, clientTab, activeTab, authUser]);
 
   const bookAppointment = async () => {
     if (!newAppointment.date || !newAppointment.time) return;
@@ -1642,6 +1711,12 @@ export default function App() {
               >
                 <Edit3 className="w-4 h-4" /> Profilim
               </button>
+              <button
+                onClick={() => { navigateTo('dashboard', 'messages'); loadMyClients(); }}
+                className={`w-full px-4 py-3 rounded-xl text-sm text-left flex items-center gap-3 transition-all ${activeTab === 'messages' ? 'bg-indigo-600 text-white font-bold shadow-lg' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}
+              >
+                <MessageSquare className="w-4 h-4" /> Mesajlar
+              </button>
               {isAdmin && (
                 <button
                   onClick={() => { navigateTo('dashboard', 'admin_approvals'); loadPendingTherapists(); }}
@@ -1977,6 +2052,68 @@ export default function App() {
                         <div className="flex justify-between text-xs"><span className="text-slate-400">Puan</span><span className="font-bold text-amber-500">★ {therapistProfile.rating}</span></div>
                       </div>
                     </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'messages' && (
+              <div className="max-w-5xl mx-auto">
+                <div className="mb-6">
+                  <h2 className="text-2xl font-black text-slate-900">Mesajlar</h2>
+                  <p className="text-sm text-slate-400 mt-1">Danışanlarınızla yazışmalarınız</p>
+                </div>
+                <div className="grid grid-cols-3 gap-4 h-[520px]">
+                  <div className="bg-white border border-slate-200 rounded-2xl overflow-y-auto">
+                    {myClients.length === 0 ? (
+                      <p className="p-5 text-sm text-slate-400 text-center">Henüz bir danışanınız yok.</p>
+                    ) : myClients.map(c => (
+                      <button
+                        key={c.user_id}
+                        onClick={() => { setActiveChatClientId(c.user_id); loadMessages(c.user_id, authUser.id); }}
+                        className={`w-full text-left px-4 py-3 border-b border-slate-100 text-sm font-semibold transition-all ${activeChatClientId === c.user_id ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-50'}`}
+                      >
+                        {c.patient_name}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="col-span-2 bg-white border border-slate-200 rounded-2xl flex flex-col">
+                    {!activeChatClientId ? (
+                      <div className="flex-1 flex items-center justify-center text-sm text-slate-400">Sohbet için bir danışan seç</div>
+                    ) : (
+                      <>
+                        <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                          {chatLoading ? (
+                            <p className="text-center text-sm text-slate-400">Yükleniyor...</p>
+                          ) : chatMessages.length === 0 ? (
+                            <p className="text-center text-sm text-slate-400">Henüz mesaj yok.</p>
+                          ) : chatMessages.map(m => (
+                            <div key={m.id} className={`flex ${m.sender_id === authUser.id ? 'justify-end' : 'justify-start'}`}>
+                              <div className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm ${m.sender_id === authUser.id ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'}`}>
+                                {m.body}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="p-4 border-t border-slate-100 flex gap-2">
+                          <input
+                            type="text"
+                            value={chatInput}
+                            onChange={e => setChatInput(e.target.value)}
+                            onKeyDown={e => { if (e.key === 'Enter') sendMessage(activeChatClientId, authUser.id); }}
+                            placeholder="Bir mesaj yaz..."
+                            className="flex-1 px-4 py-2.5 text-sm border border-slate-200 bg-slate-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                          />
+                          <button
+                            onClick={() => sendMessage(activeChatClientId, authUser.id)}
+                            disabled={chatSending || !chatInput.trim()}
+                            className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-all"
+                          >
+                            Gönder
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2565,21 +2702,59 @@ export default function App() {
           )}
 
           {/* MESAJLAR */}
-          {clientTab === 'messages' && (
-            <div className="p-8 max-w-2xl">
-              <div className="mb-6">
-                <h1 className="text-2xl font-black text-slate-900">Mesajlar</h1>
-                <p className="text-sm text-slate-500 mt-0.5">Terapistinizle yazışmalarınız</p>
-              </div>
-              <div className="bg-white border border-gray-100 rounded-2xl p-12 flex flex-col items-center justify-center text-center shadow-sm">
-                <div className="w-14 h-14 bg-violet-100 rounded-2xl flex items-center justify-center mb-4">
-                  <MessageSquare className="w-7 h-7 text-violet-600" />
+          {clientTab === 'messages' && (() => {
+            const myTherapistId = appointments.find(a => a.user_id === authUser?.id && a.status !== 'cancelled')?.therapist_id;
+            return (
+              <div className="p-8 max-w-2xl">
+                <div className="mb-6">
+                  <h1 className="text-2xl font-black text-slate-900">Mesajlar</h1>
+                  <p className="text-sm text-slate-500 mt-0.5">Terapistinizle yazışmalarınız</p>
                 </div>
-                <h3 className="font-black text-slate-800 text-base mb-1">Henüz mesaj yok</h3>
-                <p className="text-sm text-slate-400">Terapistinizle mesajlaşma özelliği yakında aktif olacak.</p>
+                {!myTherapistId ? (
+                  <div className="bg-white border border-gray-100 rounded-2xl p-12 flex flex-col items-center justify-center text-center shadow-sm">
+                    <div className="w-14 h-14 bg-violet-100 rounded-2xl flex items-center justify-center mb-4">
+                      <MessageSquare className="w-7 h-7 text-violet-600" />
+                    </div>
+                    <h3 className="font-black text-slate-800 text-base mb-1">Henüz mesaj yok</h3>
+                    <p className="text-sm text-slate-400">Mesajlaşmak için önce bir terapistten randevu almalısın.</p>
+                  </div>
+                ) : (
+                  <div className="bg-white border border-gray-100 rounded-2xl shadow-sm flex flex-col h-[520px]">
+                    <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                      {chatLoading ? (
+                        <p className="text-center text-sm text-slate-400">Yükleniyor...</p>
+                      ) : chatMessages.length === 0 ? (
+                        <p className="text-center text-sm text-slate-400">Henüz mesaj yok, ilk mesajı sen gönder.</p>
+                      ) : chatMessages.map(m => (
+                        <div key={m.id} className={`flex ${m.sender_id === authUser.id ? 'justify-end' : 'justify-start'}`}>
+                          <div className={`max-w-[75%] px-4 py-2.5 rounded-2xl text-sm ${m.sender_id === authUser.id ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'}`}>
+                            {m.body}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="p-4 border-t border-slate-100 flex gap-2">
+                      <input
+                        type="text"
+                        value={chatInput}
+                        onChange={e => setChatInput(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') sendMessage(authUser.id, myTherapistId); }}
+                        placeholder="Bir mesaj yaz..."
+                        className="flex-1 px-4 py-2.5 text-sm border border-slate-200 bg-slate-50 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                      />
+                      <button
+                        onClick={() => sendMessage(authUser.id, myTherapistId)}
+                        disabled={chatSending || !chatInput.trim()}
+                        className="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-all"
+                      >
+                        Gönder
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* AYARLAR */}
           {clientTab === 'settings' && (
