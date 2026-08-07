@@ -815,11 +815,26 @@ export default function App() {
       setBookingLoading(false);
       return;
     }
-    // Ödeme başarılı — randevuyu kaydet
+    // Ödeme başarılı — kaydetmeden önce bu slotun bu arada başka biri tarafından alınmadığını doğrula
+    const therapistIdForBooking = selectedListTherapist?.id || therapistProfile.title;
+    const { data: conflicting } = await supabase
+      .from('appointments')
+      .select('id')
+      .eq('therapist_id', therapistIdForBooking)
+      .eq('date', selectedBookingDate)
+      .eq('time', selectedBookingTime)
+      .neq('status', 'cancelled');
+    if (conflicting && conflicting.length > 0) {
+      setStripeError('Bu saat az önce başka bir danışan tarafından alındı. Lütfen farklı bir saat seçin.');
+      setBookingLoading(false);
+      await loadAppointments();
+      return;
+    }
+    // Randevuyu kaydet
     const { error } = await supabase.from('appointments').insert([{
       user_id: authUser?.id,
       patient_name: authUser?.user_metadata?.full_name || authUser?.email || 'Danışan',
-      therapist_id: selectedListTherapist?.id || therapistProfile.title,
+      therapist_id: therapistIdForBooking,
       date: selectedBookingDate,
       time: selectedBookingTime,
       notes: selectedPackage.label,
@@ -3446,9 +3461,13 @@ export default function App() {
     const getAvailable = (dateStr) => {
       if (!dateStr) return [];
       const dow = new Date(dateStr + 'T12:00:00').getDay();
-      const custom = selectedListTherapist?.profileData?.weeklyAvailability?.[dayKeys[dow]];
-      if (custom !== undefined) return custom;
-      return (dow === 0 || dow === 6) ? ['11:00','14:00','16:00'] : ['10:00','11:00','14:00','16:00','19:00'];
+      const custom = profileData.weeklyAvailability?.[dayKeys[dow]];
+      const base = custom !== undefined ? custom : ((dow === 0 || dow === 6) ? ['11:00','14:00','16:00'] : ['10:00','11:00','14:00','16:00','19:00']);
+      const therapistId = selectedListTherapist?.id || therapistProfile.title;
+      const bookedTimes = appointments
+        .filter(a => a.therapist_id === therapistId && a.date === dateStr && a.status !== 'cancelled')
+        .map(a => a.time);
+      return base.filter(t => !bookedTimes.includes(t));
     };
     const availableSlots = getAvailable(selectedBookingDate || weekDays[0]?.dateStr);
 
