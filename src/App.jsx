@@ -7,6 +7,7 @@ import {
   DollarSign, Award, Bookmark, Radio, ShieldAlert, Database, Heart
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
+import { Room, RoomEvent, Track } from 'livekit-client';
 
 const MOCK_THERAPISTS = [
   { id: 1, name: 'Uzm. Psk. Bengisu Bostancı', specialties: ['Anksiyete', 'Panik Bozukluk', 'OKB', 'Depresyon'], approach: 'BDT (Bilişsel Davranışçı Terapi)', gender: 'Kadın', fee: 1200, rating: 4.9, reviewCount: 48, sessionCount: 320, bio: 'Kırıkkale Üniversitesi altyapısıyla klinik psikolojiyi harmanlayan, yapay zeka destekli BDT uzmanı.', available: true, nextSlot: 'Yarın 14:00' },
@@ -49,9 +50,7 @@ export default function App() {
   const [cameraError, setCameraError] = useState(null);
   const mainVideoRef = useRef(null);
   const pipVideoRef = useRef(null);
-  const localStreamRef = useRef(null);
-  const peerConnectionRef = useRef(null);
-  const realtimeChannelRef = useRef(null);
+  const liveKitRoomRef = useRef(null);
   const paymentElementRef = useRef(null);
   const stripeRef = useRef(null);
   const stripeElementsRef = useRef(null);
@@ -555,111 +554,47 @@ export default function App() {
     };
   }, [activeSessionId]);
 
-  const initWebRTCLiveSystem = async (sessionId) => {
-    try {
-      const iceServers = { iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        // Metered.ca TURN — kayıt sonrası buraya kendi bilgilerini yaz
-        // { urls: 'turn:relay.metered.ca:80', username: 'KULLANICI', credential: 'SIFRE' },
-        // { urls: 'turn:relay.metered.ca:443', username: 'KULLANICI', credential: 'SIFRE' },
-      ] };
-      peerConnectionRef.current = new RTCPeerConnection(iceServers);
+  // LiveKit Cloud proje URL'in (gizli değil, istemci tarafında kullanılabilir)
+  const LIVEKIT_URL = 'wss://BURAYA-LIVEKIT-PROJE-URLIN.livekit.cloud';
 
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach(track => {
-          peerConnectionRef.current.addTrack(track, localStreamRef.current);
-        });
-      }
-
-      peerConnectionRef.current.ontrack = (event) => {
-        if (mainVideoRef.current && event.streams[0]) {
-          mainVideoRef.current.srcObject = event.streams[0];
-        }
-      };
-
-      peerConnectionRef.current.onicecandidate = (event) => {
-        if (event.candidate && realtimeChannelRef.current) {
-          realtimeChannelRef.current.send({
-            type: 'broadcast',
-            event: 'webrtc-signal',
-            payload: { candidate: event.candidate, sender: userRole }
-          });
-        }
-      };
-
-      realtimeChannelRef.current = supabase.channel(`video-room-${sessionId}`);
-
-      const sendOffer = async () => {
-        const offer = await peerConnectionRef.current.createOffer();
-        await peerConnectionRef.current.setLocalDescription(offer);
-        realtimeChannelRef.current.send({
-          type: 'broadcast',
-          event: 'webrtc-signal',
-          payload: { sdp: offer, sender: 'therapist' }
-        });
-      };
-
-      realtimeChannelRef.current
-        .on('broadcast', { event: 'webrtc-signal' }, async ({ payload }) => {
-          if (payload.sender === userRole) return;
-          // Danışan odaya katıldı — terapist yeniden offer gönderir
-          if (payload.type === 'client-ready' && userRole === 'therapist') {
-            await sendOffer();
-            return;
-          }
-          if (payload.sdp) {
-            await peerConnectionRef.current.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-            if (payload.sdp.type === 'offer') {
-              const answer = await peerConnectionRef.current.createAnswer();
-              await peerConnectionRef.current.setLocalDescription(answer);
-              realtimeChannelRef.current.send({
-                type: 'broadcast',
-                event: 'webrtc-signal',
-                payload: { sdp: answer, sender: userRole }
-              });
-            }
-          } else if (payload.candidate) {
-            try {
-              await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(payload.candidate));
-            } catch (e) {}
-          }
-        })
-        .subscribe(async (status) => {
-          if (status === 'SUBSCRIBED') {
-            if (userRole === 'therapist') {
-              // Terapist offer gönderir (danışan henüz gelmemiş olabilir, client-ready ile tekrar gönderilir)
-              await sendOffer();
-            } else {
-              // Danışan katıldı — terapiste haber ver
-              realtimeChannelRef.current.send({
-                type: 'broadcast',
-                event: 'webrtc-signal',
-                payload: { type: 'client-ready', sender: 'client' }
-              });
-            }
-          }
-        });
-    } catch (e) {
-      setCameraError("WebRTC bağlantı köprüsü kurulamadı.");
-    }
-  };
-
-  const startCameraSystem = async () => {
+  const initLiveKitSession = async (sessionId) => {
     setCameraError(null);
     try {
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach(track => track.stop());
+      const displayName = userRole === 'therapist'
+        ? (therapistProfile.title || 'Terapist')
+        : (authUser?.user_metadata?.full_name || authUser?.email || 'Danışan');
+      const { data, error } = await supabase.functions.invoke('livekit-token', {
+        body: {
+          roomName: sessionId,
+          participantName: displayName,
+          participantIdentity: authUser?.id ? `${userRole}-${authUser.id}` : `${userRole}-${sessionId}-${Date.now()}`,
+        },
+      });
+      if (error || !data?.token) {
+        setCameraError('Görüşme sunucusuna bağlanılamadı.');
+        return;
       }
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: true });
-      localStreamRef.current = stream;
-      if (pipVideoRef.current) pipVideoRef.current.srcObject = stream;
-      if (mainVideoRef.current && !mainVideoRef.current.srcObject) {
-        mainVideoRef.current.srcObject = stream.clone();
-      }
+
+      const room = new Room();
+      liveKitRoomRef.current = room;
+
+      room.on(RoomEvent.TrackSubscribed, (track) => {
+        if (track.kind === Track.Kind.Video && mainVideoRef.current) {
+          track.attach(mainVideoRef.current);
+        }
+      });
+      room.on(RoomEvent.LocalTrackPublished, (publication) => {
+        if (publication.track?.kind === Track.Kind.Video && pipVideoRef.current) {
+          publication.track.attach(pipVideoRef.current);
+        }
+      });
+
+      await room.connect(LIVEKIT_URL, data.token);
+      await room.localParticipant.setMicrophoneEnabled(true);
+      await room.localParticipant.setCameraEnabled(true);
       setIsCameraActive(true);
     } catch (err) {
-      console.error('getUserMedia failed:', err.name, err.message);
+      console.error('LiveKit bağlantı hatası:', err?.name, err?.message);
       const messages = {
         NotAllowedError: 'Kamera/mikrofon izni reddedildi. Adres çubuğundaki kilit simgesine tıklayıp izin verin.',
         PermissionDeniedError: 'Kamera/mikrofon izni reddedildi. Adres çubuğundaki kilit simgesine tıklayıp izin verin.',
@@ -668,22 +603,19 @@ export default function App() {
         NotReadableError: 'Kamera veya mikrofon başka bir uygulama tarafından kullanılıyor olabilir.',
         TrackStartError: 'Kamera veya mikrofon başka bir uygulama tarafından kullanılıyor olabilir.',
       };
-      setCameraError(messages[err.name] || `Kamera donanımınız aktif değil ya da izin verilmedi. (${err.name || 'Bilinmeyen hata'})`);
+      setCameraError(messages[err?.name] || `Görüşmeye bağlanılamadı. (${err?.name || 'Bilinmeyen hata'})`);
     }
   };
 
   useEffect(() => {
     if (currentPage === 'hud') {
-      const initHUD = async () => {
-        await startCameraSystem();
-        const roomTargetId = activeSessionId || "bengisu-static-live-sync-room";
-        initWebRTCLiveSystem(roomTargetId);
-      };
-      initHUD();
+      const roomTargetId = activeSessionId || "bengisu-static-live-sync-room";
+      initLiveKitSession(roomTargetId);
     } else {
-      if (localStreamRef.current) localStreamRef.current.getTracks().forEach(track => track.stop());
-      if (peerConnectionRef.current) peerConnectionRef.current.close();
-      if (supabase && realtimeChannelRef.current) supabase.removeChannel(realtimeChannelRef.current);
+      if (liveKitRoomRef.current) {
+        liveKitRoomRef.current.disconnect();
+        liveKitRoomRef.current = null;
+      }
       setIsCameraActive(false);
       setIsListening(false);
     }
