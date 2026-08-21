@@ -136,6 +136,14 @@ export default function App() {
   const [registerLoading, setRegisterLoading] = useState(false);
   const [registerSuccess, setRegisterSuccess] = useState(false);
 
+  // İletişim formu
+  const [contactName, setContactName] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [contactMessage, setContactMessage] = useState('');
+  const [contactSending, setContactSending] = useState(false);
+  const [contactSuccess, setContactSuccess] = useState(false);
+  const [contactError, setContactError] = useState('');
+
   // Terapist onay süreci
   const [therapistStatus, setTherapistStatus] = useState(null);
   const [diplomaPath, setDiplomaPath] = useState(null);
@@ -236,6 +244,34 @@ export default function App() {
     });
     return () => subscription.unsubscribe();
   }, []);
+
+  const sendContactMessage = async (e) => {
+    e.preventDefault();
+    if (!contactName.trim() || !contactEmail.trim() || !contactMessage.trim()) return;
+    setContactSending(true);
+    setContactError('');
+    const { error } = await supabase.from('contact_messages').insert([{
+      name: contactName.trim(),
+      email: contactEmail.trim(),
+      message: contactMessage.trim(),
+    }]);
+    if (error) {
+      setContactError('Mesaj gönderilemedi: ' + error.message);
+      setContactSending(false);
+      return;
+    }
+    // Bildirim e-postası — başarısız olsa da mesaj zaten kaydedildi
+    try {
+      await supabase.functions.invoke('send-contact-notification', {
+        body: { name: contactName.trim(), email: contactEmail.trim(), message: contactMessage.trim() },
+      });
+    } catch (e) {}
+    setContactSuccess(true);
+    setContactName('');
+    setContactEmail('');
+    setContactMessage('');
+    setContactSending(false);
+  };
 
   const handleGoogleLogin = async () => {
     if (userRole) localStorage.setItem('userRole', userRole);
@@ -1212,13 +1248,99 @@ export default function App() {
             <p style={{ fontSize:12,color:'rgba(255,255,255,.22)' }}>© 2026 Bengisu-AI. Tüm hakları saklıdır. KVKK Uyumlu.</p>
             <div style={{ display:'flex',gap:24 }}>
               <button onClick={() => navigateTo('kvkk')} className="footer-link">KVKK Aydınlatma</button>
-              {['Kullanım Şartları','İletişim'].map(l => (
-                <button key={l} className="footer-link">{l}</button>
-              ))}
+              <button className="footer-link">Kullanım Şartları</button>
+              <button onClick={() => navigateTo('contact')} className="footer-link">İletişim</button>
               <button onClick={() => navigateTo('login')} className="footer-link" style={{ color:'rgba(255,255,255,.55)' }}>Giriş Yap</button>
             </div>
           </div>
         </footer>
+      </div>
+    );
+  }
+
+  // --- İLETİŞİM ---
+  if (currentPage === 'contact') {
+    return (
+      <div style={{ backgroundColor:'#0d0b18',color:'#fff',minHeight:'100vh',fontFamily:'system-ui,-apple-system,sans-serif' }}>
+        <nav style={{ position:'sticky',top:0,zIndex:50,backgroundColor:'rgba(13,11,24,.9)',backdropFilter:'blur(20px)',borderBottom:'1px solid rgba(255,255,255,.06)',padding:'0 28px' }}>
+          <div style={{ maxWidth:860,margin:'0 auto',height:60,display:'flex',alignItems:'center',justifyContent:'space-between' }}>
+            <button onClick={() => navigateTo('home')} style={{ display:'flex',alignItems:'center',gap:10,background:'none',border:'none',cursor:'pointer' }}>
+              <div style={{ width:28,height:28,background:'linear-gradient(135deg,#a855f7,#ec4899)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center' }}>
+                <span style={{ color:'#fff',fontSize:13,fontWeight:900 }}>B</span>
+              </div>
+              <span style={{ fontWeight:800,fontSize:16,color:'#fff' }}>Bengisu<span style={{ color:'#c084fc' }}>-AI</span></span>
+            </button>
+            <button onClick={() => navigateTo('home')} style={{ fontSize:13,color:'rgba(255,255,255,.45)',background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:6 }}>
+              ← Anasayfaya Dön
+            </button>
+          </div>
+        </nav>
+
+        <div style={{ maxWidth:640,margin:'0 auto',padding:'64px 28px 100px' }}>
+          <div style={{ marginBottom:40 }}>
+            <div style={{ display:'inline-flex',alignItems:'center',gap:8,background:'rgba(139,92,246,.15)',border:'1px solid rgba(139,92,246,.3)',borderRadius:999,padding:'5px 14px',marginBottom:24 }}>
+              <span style={{ fontSize:12,color:'#c084fc',fontWeight:600,letterSpacing:'0.02em' }}>İLETİŞİM</span>
+            </div>
+            <h1 style={{ fontSize:'clamp(28px,4vw,42px)',fontWeight:800,color:'#fff',lineHeight:1.2,marginBottom:16,letterSpacing:'-0.02em' }}>
+              Bize Yazın
+            </h1>
+            <p style={{ fontSize:15,color:'rgba(255,255,255,.45)',lineHeight:1.7 }}>
+              Sorularınız, önerileriniz ya da destek talepleriniz için aşağıdaki formu doldurun, en kısa sürede size dönüş yapalım.
+            </p>
+          </div>
+
+          {contactSuccess ? (
+            <div style={{ background:'rgba(34,197,94,.1)',border:'1px solid rgba(34,197,94,.3)',borderRadius:16,padding:'24px 28px' }}>
+              <p style={{ fontSize:15,color:'#4ade80',fontWeight:700,marginBottom:6 }}>Mesajınız alındı!</p>
+              <p style={{ fontSize:14,color:'rgba(255,255,255,.55)',lineHeight:1.7 }}>En kısa sürede size dönüş yapacağız.</p>
+            </div>
+          ) : (
+            <form onSubmit={sendContactMessage} style={{ display:'flex',flexDirection:'column',gap:18 }}>
+              {contactError && (
+                <div style={{ background:'rgba(244,63,94,.1)',border:'1px solid rgba(244,63,94,.3)',borderRadius:12,padding:'12px 16px',fontSize:13,color:'#fb7185' }}>
+                  {contactError}
+                </div>
+              )}
+              <div>
+                <label style={{ fontSize:12,fontWeight:700,color:'rgba(255,255,255,.45)',textTransform:'uppercase',letterSpacing:'0.04em',display:'block',marginBottom:8 }}>Ad Soyad</label>
+                <input
+                  type="text"
+                  value={contactName}
+                  onChange={e => setContactName(e.target.value)}
+                  required
+                  style={{ width:'100%',padding:'12px 16px',fontSize:14,borderRadius:12,border:'1px solid rgba(255,255,255,.12)',background:'rgba(255,255,255,.04)',color:'#fff' }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize:12,fontWeight:700,color:'rgba(255,255,255,.45)',textTransform:'uppercase',letterSpacing:'0.04em',display:'block',marginBottom:8 }}>E-posta</label>
+                <input
+                  type="email"
+                  value={contactEmail}
+                  onChange={e => setContactEmail(e.target.value)}
+                  required
+                  style={{ width:'100%',padding:'12px 16px',fontSize:14,borderRadius:12,border:'1px solid rgba(255,255,255,.12)',background:'rgba(255,255,255,.04)',color:'#fff' }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize:12,fontWeight:700,color:'rgba(255,255,255,.45)',textTransform:'uppercase',letterSpacing:'0.04em',display:'block',marginBottom:8 }}>Mesaj</label>
+                <textarea
+                  rows="6"
+                  value={contactMessage}
+                  onChange={e => setContactMessage(e.target.value)}
+                  required
+                  style={{ width:'100%',padding:'12px 16px',fontSize:14,borderRadius:12,border:'1px solid rgba(255,255,255,.12)',background:'rgba(255,255,255,.04)',color:'#fff',resize:'vertical',fontFamily:'inherit' }}
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={contactSending}
+                style={{ background:'linear-gradient(135deg,#a855f7,#ec4899)',color:'#fff',fontWeight:700,fontSize:15,padding:'14px 28px',borderRadius:999,border:'none',cursor:'pointer',opacity:contactSending?0.6:1 }}
+              >
+                {contactSending ? 'Gönderiliyor...' : 'Mesajı Gönder'}
+              </button>
+            </form>
+          )}
+        </div>
       </div>
     );
   }
