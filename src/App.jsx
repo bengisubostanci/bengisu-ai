@@ -555,7 +555,7 @@ export default function App() {
   }, [activeSessionId]);
 
   // LiveKit Cloud proje URL'in (gizli değil, istemci tarafında kullanılabilir)
-  const LIVEKIT_URL = 'wss://BURAYA-LIVEKIT-PROJE-URLIN.livekit.cloud';
+  const LIVEKIT_URL = 'wss://bengisu-ai-m6o5ogtm.livekit.cloud';
 
   const initLiveKitSession = async (sessionId) => {
     setCameraError(null);
