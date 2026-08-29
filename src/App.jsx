@@ -45,6 +45,8 @@ export default function App() {
     { id: 1, speaker: "Danışan (Canan Öz)", time: "14:02:11", text: "Geçen Salı günü iş yerinde aniden göğsüm sıkışmaya başladı. Nefes alamayacak gibi hissettim." }
   ]);
   const recognitionRef = useRef(null);
+  const transcriptsRef = useRef(transcripts);
+  useEffect(() => { transcriptsRef.current = transcripts; }, [transcripts]);
 
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState(null);
@@ -84,6 +86,9 @@ export default function App() {
 
   const [seansNotlari, setSeansNotlari] = useState(["Anksiyete semptomları sabah saatlerinde yoğunlaşıyor."]);
   const [inputNote, setInputNote] = useState("");
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [questionHints, setQuestionHints] = useState('');
+  const [hintsLoading, setHintsLoading] = useState(false);
 
   const [dsmSemptomlar] = useState([
     { id: 1, ad: "Somatik Sıkışma (Göğüs ağrısı/Nefes darlığı)", oran: 75, color: "from-rose-500 to-orange-500", glow: "shadow-rose-500/40" },
@@ -643,6 +648,45 @@ export default function App() {
     }
   };
 
+  // transcripts state'i başlangıçta örnek/mock bir danışan cümlesiyle geliyor
+  // (bkz. useState tanımı) — gerçek konuşma olup olmadığını bundan ayırt etmek
+  // için en az 2 kayıt (mock + en az bir gerçek girdi) aranıyor.
+  const generateSessionSummary = async ({ silent = false } = {}) => {
+    const currentTranscripts = transcriptsRef.current;
+    if (currentTranscripts.length < 2) return;
+    setSummaryLoading(true);
+    const transcriptText = currentTranscripts.map(t => `${t.speaker}: ${t.text}`).join('\n');
+    const prompt = `Aşağıda bir terapi seansının transkripti var. Bunu kısa (3-5 cümle), profesyonel bir seans özeti olarak yaz — ana konuşulan temalar, belirtilen duygu/semptomlar ve varsa önerilen bir sonraki adım. Sadece özeti yaz, başka açıklama ekleme.\n\nTranskript:\n${transcriptText}`;
+    try {
+      const { data, error } = await supabase.functions.invoke('ai-generate', { body: { prompt } });
+      if (!error && data?.response) {
+        setSeansNotlari(prev => [...prev, `🤖 AI Özeti: ${data.response}`]);
+        if (activeSessionId) {
+          await supabase.from('sessions_nosql').update({ ai_summary: data.response }).eq('id', activeSessionId);
+        }
+      } else if (!silent) {
+        setSeansNotlari(prev => [...prev, '🤖 AI Özeti oluşturulamadı, lütfen tekrar deneyin.']);
+      }
+    } catch (e) {
+      if (!silent) setSeansNotlari(prev => [...prev, '🤖 AI Özeti oluşturulamadı, lütfen tekrar deneyin.']);
+    }
+    setSummaryLoading(false);
+  };
+
+  const generateQuestionHints = async () => {
+    if (transcripts.length === 0) return;
+    setHintsLoading(true);
+    const recent = transcripts.slice(-8).map(t => `${t.speaker}: ${t.text}`).join('\n');
+    const prompt = `Aşağıda bir terapi seansından son birkaç konuşma var. Bir terapistin danışanına bir sonraki soruda sorabileceği 2-3 düşündürücü, açık uçlu soru öner. Sadece soruları madde işaretleriyle listele, başka açıklama ekleme.\n\nSon konuşmalar:\n${recent}`;
+    try {
+      const { data, error } = await supabase.functions.invoke('ai-generate', { body: { prompt } });
+      setQuestionHints(!error && data?.response ? data.response : 'İpucu oluşturulamadı, lütfen tekrar deneyin.');
+    } catch (e) {
+      setQuestionHints('İpucu oluşturulamadı, lütfen tekrar deneyin.');
+    }
+    setHintsLoading(false);
+  };
+
   useEffect(() => {
     if (currentPage === 'hud') {
       const roomTargetId = activeSessionId || "bengisu-static-live-sync-room";
@@ -651,6 +695,9 @@ export default function App() {
       if (liveKitRoomRef.current) {
         liveKitRoomRef.current.disconnect();
         liveKitRoomRef.current = null;
+      }
+      if (userRole === 'therapist') {
+        generateSessionSummary({ silent: true });
       }
       setIsCameraActive(false);
       setIsListening(false);
@@ -777,6 +824,9 @@ export default function App() {
     setSeansNotlari(prev => [...prev, inputNote]); setInputNote("");
   };
 
+  // transcripts state'i başlangıçta örnek/mock bir danışan cümlesiyle geliyor
+  // (bkz. useState tanımı) — gerçek konuşma olup olmadığını bundan ayırt etmek
+  // için en az 2 kayıt (mock + en az bir gerçek girdi) aranıyor.
   const handleToggleHomework = (id) => {
     setClientHomework(prev => prev.map(hw => hw.id === id ? { ...hw, done: !hw.done } : hw));
   };
@@ -1248,7 +1298,7 @@ export default function App() {
             <p style={{ fontSize:12,color:'rgba(255,255,255,.22)' }}>© 2026 Bengisu-AI. Tüm hakları saklıdır. KVKK Uyumlu.</p>
             <div style={{ display:'flex',gap:24 }}>
               <button onClick={() => navigateTo('kvkk')} className="footer-link">KVKK Aydınlatma</button>
-              <button className="footer-link">Kullanım Şartları</button>
+              <button onClick={() => navigateTo('terms')} className="footer-link">Kullanım Şartları</button>
               <button onClick={() => navigateTo('contact')} className="footer-link">İletişim</button>
               <button onClick={() => navigateTo('login')} className="footer-link" style={{ color:'rgba(255,255,255,.55)' }}>Giriş Yap</button>
             </div>
@@ -1471,6 +1521,112 @@ export default function App() {
             <p style={{ fontSize:14,color:'rgba(255,255,255,.55)',lineHeight:1.75 }}>
               <strong style={{ color:'#c084fc' }}>İletişim:</strong> Bu aydınlatma metniyle ilgili sorularınız için{' '}
               <span style={{ color:'#c084fc' }}>veri@bengisu-ai.com</span> adresine yazabilir veya platform içi destek sistemini kullanabilirsiniz.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- KULLANIM ŞARTLARI ---
+  if (currentPage === 'terms') {
+    const sections = [
+      {
+        title: '1. Taraflar ve Kabul',
+        content: `Bu Kullanım Şartları ("Şartlar"), Bengisu-AI Psikoloji Teknolojileri ("Şirket", "Bengisu-AI") tarafından işletilen bengisuai.com platformunu ("Platform") kullanan tüm danışanlar ve terapistler ("Kullanıcı") için geçerlidir. Platforma kayıt olarak veya platformu kullanarak bu Şartları okuduğunuzu, anladığınızı ve kabul ettiğinizi beyan edersiniz. Bu Şartları kabul etmiyorsanız Platformu kullanmamalısınız.`
+      },
+      {
+        title: '2. Hizmetin Tanımı ve Kapsamı',
+        content: `Bengisu-AI; danışanları lisanslı, bağımsız çalışan klinik psikolog ve psikologlarla ("Terapist") buluşturan, randevu planlama, ödeme tahsilatı ve güvenli video görüşme altyapısı sağlayan bir aracı teknoloji platformudur. Platform; tıbbi teşhis koyan, ilaç reçete eden veya psikiyatrik tedavi sunan bir sağlık kuruluşu değildir. Sunulan hizmetler, Terapistlerin kendi mesleki değerlendirmeleri doğrultusunda verdiği psikolojik danışmanlık hizmetlerinden ibarettir.`
+      },
+      {
+        title: '3. Acil Durum Uyarısı',
+        highlight: true,
+        content: `Bu Platform, acil psikiyatrik veya psikolojik kriz durumları için tasarlanmamıştır ve bu amaçla kullanılamaz. Kendinize veya başka birine zarar verme riski taşıdığınızı düşünüyorsanız, intihar düşünceleri yaşıyorsanız veya bir kriz anındaysanız:\n\n• Acil Servis: 112\n• Psikolojik Destek Hattı (Aile ve Sosyal Hizmetler Bakanlığı): 183\n• En yakın hastanenin acil servisine başvurun\n\nTerapistiniz ve Platform, seans saatleri dışında veya seans sırasında ortaya çıkabilecek acil durumlara anlık müdahale edemez. Video seans sırasında bağlantı kopması, terapistin ulaşılamaz olması gibi durumlarda yukarıdaki acil hatları aramanız gerektiğini kabul edersiniz.`
+      },
+      {
+        title: '4. Kullanıcı Sorumlulukları',
+        content: `Platformu kullanırken:\n\n• Kayıt sırasında verdiğiniz bilgilerin doğru, güncel ve eksiksiz olduğunu taahhüt edersiniz\n• Hesap bilgilerinizin (e-posta, şifre) gizliliğinden ve hesabınız üzerinden yapılan tüm işlemlerden siz sorumlusunuz\n• Platformu yasa dışı amaçlarla, başka bir kullanıcıyı taciz etmek, tehdit etmek veya yanıltmak amacıyla kullanamazsınız\n• Terapistlerin ve diğer danışanların kişisel bilgilerini, seans içeriklerini izinsiz kaydedemez, paylaşamaz veya yayınlayamazsınız\n• 18 yaşından küçükseniz Platformu ancak yasal veli/vasi onayı ve gözetimiyle kullanabilirsiniz`
+      },
+      {
+        title: '5. Terapistlerin Rolü ve Platformun Sorumluluk Sınırı',
+        content: `Platformda listelenen Terapistler, kendi nam ve hesaplarına çalışan, ilgili mesleki mevzuata (Psikologlar Kanunu ve ilgili düzenlemeler) tabi bağımsız uzmanlardır. Bengisu-AI, Terapistlerin sunduğu diploma/lisans belgelerini kayıt sırasında inceler ve onaylar; ancak verilen danışmanlığın içeriği, kalitesi veya sonucu konusunda Terapistin mesleki kararlarına müdahale etmez ve bu kararlardan doğacak sonuçlardan sorumlu tutulamaz. Terapist seçimi ve bir terapi sürecine devam etme kararı tamamen danışana aittir.`
+      },
+      {
+        title: '6. Randevu, İptal ve Ücretlendirme',
+        content: `Randevular, Terapistin Platformda tanımladığı uygunluk saatlerine göre alınır. Ödemeler, seans veya paket satın alma anında güvenli ödeme altyapısı (Stripe) üzerinden tahsil edilir.\n\n• İptal: Bir randevu, seans saatinden en az 24 saat öncesine kadar ücretsiz iptal edilebilir. Bu süreden sonra yapılan iptallerde ücret iadesi yapılmayabilir.\n• Paketler: Birden fazla seans içeren paketler, satın alma anında belirtilen indirim oranıyla tek seferde tahsil edilir; kullanılmayan seanslar için iade talepleri Platform tarafından değerlendirilir, otomatik iade garantisi verilmez.\n• Teknik aksaklık: Ödeme sonrası bir randevu çakışması veya teknik hata nedeniyle seansın gerçekleşememesi durumunda, iade talebi İletişim formu üzerinden iletilerek Platform tarafından manuel olarak değerlendirilir.`
+      },
+      {
+        title: '7. Fikri Mülkiyet',
+        content: `Platformun tasarımı, yazılımı, logosu, markası ve tüm içeriği Bengisu-AI'ye aittir ve telif hakkı mevzuatıyla korunmaktadır. Kullanıcılar, Platform içeriğini önceden yazılı izin almadan çoğaltamaz, dağıtamaz veya ticari amaçla kullanamaz.`
+      },
+      {
+        title: '8. Gizlilik ve Kişisel Verilerin Korunması',
+        content: `Kişisel verilerinizin nasıl toplandığı, işlendiği ve korunduğu hakkında detaylı bilgi için KVKK Aydınlatma Metnimizi inceleyebilirsiniz. Bu Şartları kabul ederek, KVKK Aydınlatma Metni'nde açıklanan veri işleme faaliyetlerini de kabul etmiş olursunuz.`
+      },
+      {
+        title: '9. Hizmetin Değiştirilmesi ve Hesap Sonlandırma',
+        content: `Bengisu-AI, Platform hizmetlerini önceden bildirimde bulunarak değiştirme, güncelleme veya sonlandırma hakkını saklı tutar. Bu Şartların ihlali, dolandırıcılık şüphesi veya başka kullanıcılara zarar verecek davranışlar tespit edildiğinde, Bengisu-AI ilgili kullanıcının hesabını askıya alma veya kalıcı olarak kapatma hakkına sahiptir.`
+      },
+      {
+        title: '10. Sorumluluğun Sınırlandırılması',
+        content: `Bengisu-AI; Platformun kullanımından kaynaklanan dolaylı zararlardan, üçüncü taraf hizmet sağlayıcıların (ödeme altyapısı, video görüşme altyapısı, e-posta servisi gibi) kesinti veya hatalarından, ya da Terapistlerin sunduğu danışmanlığın içerik veya sonucundan sorumlu tutulamaz. Platform, "olduğu gibi" ve "mevcut olduğu ölçüde" sunulmaktadır; kesintisiz veya hatasız çalışacağına dair bir garanti verilmemektedir.`
+      },
+      {
+        title: '11. Uyuşmazlıkların Çözümü',
+        content: `Bu Şartlardan doğan uyuşmazlıklarda Türkiye Cumhuriyeti kanunları uygulanır. Uyuşmazlıkların çözümünde Şirket merkezinin bulunduğu yer mahkemeleri ve icra daireleri yetkilidir.`
+      },
+      {
+        title: '12. Değişiklikler ve İletişim',
+        content: `Bu Şartlar, yasal veya operasyonel gereklilikler doğrultusunda güncellenebilir; güncel sürüm her zaman bu sayfada yayınlanır. Sorularınız için İletişim sayfamızdaki formu kullanabilir veya destek@bengisu-ai.com adresine yazabilirsiniz.\n\nSon güncelleme: Ağustos 2026`
+      }
+    ];
+
+    return (
+      <div style={{ backgroundColor:'#0d0b18',color:'#fff',minHeight:'100vh',fontFamily:'system-ui,-apple-system,sans-serif' }}>
+        <nav style={{ position:'sticky',top:0,zIndex:50,backgroundColor:'rgba(13,11,24,.9)',backdropFilter:'blur(20px)',borderBottom:'1px solid rgba(255,255,255,.06)',padding:'0 28px' }}>
+          <div style={{ maxWidth:860,margin:'0 auto',height:60,display:'flex',alignItems:'center',justifyContent:'space-between' }}>
+            <button onClick={() => navigateTo('home')} style={{ display:'flex',alignItems:'center',gap:10,background:'none',border:'none',cursor:'pointer' }}>
+              <div style={{ width:28,height:28,background:'linear-gradient(135deg,#a855f7,#ec4899)',borderRadius:8,display:'flex',alignItems:'center',justifyContent:'center' }}>
+                <span style={{ color:'#fff',fontSize:13,fontWeight:900 }}>B</span>
+              </div>
+              <span style={{ fontWeight:800,fontSize:16,color:'#fff' }}>Bengisu<span style={{ color:'#c084fc' }}>-AI</span></span>
+            </button>
+            <button onClick={() => navigateTo('home')} style={{ fontSize:13,color:'rgba(255,255,255,.45)',background:'none',border:'none',cursor:'pointer',display:'flex',alignItems:'center',gap:6 }}>
+              ← Anasayfaya Dön
+            </button>
+          </div>
+        </nav>
+
+        <div style={{ maxWidth:860,margin:'0 auto',padding:'64px 28px 100px' }}>
+          <div style={{ marginBottom:52,paddingBottom:40,borderBottom:'1px solid rgba(255,255,255,.08)' }}>
+            <div style={{ display:'inline-flex',alignItems:'center',gap:8,background:'rgba(139,92,246,.15)',border:'1px solid rgba(139,92,246,.3)',borderRadius:999,padding:'5px 14px',marginBottom:24 }}>
+              <span style={{ fontSize:12,color:'#c084fc',fontWeight:600,letterSpacing:'0.02em' }}>YASAL BELGE</span>
+            </div>
+            <h1 style={{ fontSize:'clamp(28px,4vw,42px)',fontWeight:800,color:'#fff',lineHeight:1.2,marginBottom:16,letterSpacing:'-0.02em' }}>
+              Kullanım Şartları
+            </h1>
+            <p style={{ fontSize:15,color:'rgba(255,255,255,.45)',lineHeight:1.7 }}>
+              Platformu kullanmadan önce lütfen dikkatlice okuyun.
+            </p>
+            <p style={{ fontSize:13,color:'rgba(255,255,255,.28)',marginTop:12 }}>Son güncelleme: Ağustos 2026</p>
+          </div>
+
+          <div style={{ display:'flex',flexDirection:'column',gap:40 }}>
+            {sections.map((sec, i) => (
+              <div key={i} style={sec.highlight ? { background:'rgba(244,63,94,.08)',border:'1px solid rgba(244,63,94,.3)',borderRadius:16,padding:'24px 28px' } : { borderBottom:'1px solid rgba(255,255,255,.055)',paddingBottom:40 }}>
+                <h2 style={{ fontSize:18,fontWeight:700,color: sec.highlight ? '#fb7185' : '#fff',marginBottom:16,letterSpacing:'-0.01em' }}>{sec.title}</h2>
+                {sec.content && (
+                  <p style={{ fontSize:14.5,color: sec.highlight ? 'rgba(255,255,255,.7)' : 'rgba(255,255,255,.52)',lineHeight:1.85,whiteSpace:'pre-line' }}>{sec.content}</p>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div style={{ marginTop:52,background:'rgba(139,92,246,.08)',border:'1px solid rgba(139,92,246,.2)',borderRadius:16,padding:'24px 28px' }}>
+            <p style={{ fontSize:14,color:'rgba(255,255,255,.55)',lineHeight:1.75 }}>
+              <strong style={{ color:'#c084fc' }}>İletişim:</strong> Bu şartlarla ilgili sorularınız için{' '}
+              <button onClick={() => navigateTo('contact')} style={{ color:'#c084fc',background:'none',border:'none',cursor:'pointer',textDecoration:'underline',padding:0,fontSize:14 }}>İletişim formunu</button>{' '}kullanabilirsiniz.
             </p>
           </div>
         </div>
@@ -4375,6 +4531,36 @@ export default function App() {
                     <Plus className="w-4 h-4" />
                   </button>
                 </div>
+              </div>
+
+              <div className="bg-slate-900/60 border border-slate-800/80 rounded-[20px] p-4 space-y-3 backdrop-blur-sm shadow-xl">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black tracking-widest uppercase text-slate-400 block">Soru İpuçları</span>
+                  <button
+                    onClick={generateQuestionHints}
+                    disabled={hintsLoading || transcripts.length === 0}
+                    className="text-[10px] font-bold px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white transition-all shrink-0"
+                  >
+                    {hintsLoading ? 'Oluşturuluyor...' : 'İpucu Al'}
+                  </button>
+                </div>
+                {questionHints && (
+                  <p className="text-[11px] text-slate-300 bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-2 leading-relaxed whitespace-pre-line">{questionHints}</p>
+                )}
+              </div>
+
+              <div className="bg-slate-900/60 border border-slate-800/80 rounded-[20px] p-4 space-y-2 backdrop-blur-sm shadow-xl">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black tracking-widest uppercase text-slate-400 block">AI Seans Özeti</span>
+                  <button
+                    onClick={() => generateSessionSummary()}
+                    disabled={summaryLoading || transcripts.length < 2}
+                    className="text-[10px] font-bold px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white transition-all shrink-0"
+                  >
+                    {summaryLoading ? 'Oluşturuluyor...' : 'Özet Oluştur'}
+                  </button>
+                </div>
+                <p className="text-[10px] text-slate-500 leading-relaxed">AI tarafından oluşturulur, kaydetmeden önce gözden geçirin. Özet ayrıca Seans Notları'na eklenir.</p>
               </div>
             </div>
           )}
