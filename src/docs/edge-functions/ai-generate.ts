@@ -3,9 +3,9 @@
 // Supabase Dashboard → Edge Functions → "ai-generate" adında yeni fonksiyon
 // oluşturup bu kodu yapıştır.
 //
-// Mantık: önce sunucudaki yerel Ollama'yı (Qwen2.5 1.5B) dener. Ollama
-// yanıt veremezse (container çökmüş, zaman aşımı vb.) OpenRouter'ın
-// ücretsiz modellerine sırayla düşer.
+// Mantık: önce OpenRouter'ın ücretsiz modellerini sırayla dener. Hepsi
+// başarısız olursa (kota dolmuş, model kaldırılmış, zaman aşımı vb.)
+// sunucudaki yerel Ollama'ya (Qwen2.5 1.5B) düşer.
 //
 // Kurulum — Supabase Dashboard → Edge Functions → Secrets:
 //   OLLAMA_PROXY_PASSWORD = <sunucuda /root/.ollama_proxy_credentials içindeki şifre>
@@ -85,13 +85,13 @@ Deno.serve(async (req) => {
     }
 
     try {
-      const response = await tryOllama(prompt);
-      return new Response(JSON.stringify({ response, source: "ollama" }), {
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    } catch (ollamaErr) {
       const { text, model } = await tryOpenRouter(prompt);
       return new Response(JSON.stringify({ response: text, source: "openrouter", model }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    } catch (openRouterErr) {
+      const response = await tryOllama(prompt);
+      return new Response(JSON.stringify({ response, source: "ollama" }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
