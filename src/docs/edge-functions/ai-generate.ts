@@ -22,9 +22,9 @@ const corsHeaders = {
 
 const OLLAMA_PROXY_URL = "https://bengisuai.com/ollama-api/api/generate";
 const OPENROUTER_FREE_MODELS = [
-  "meta-llama/llama-3.1-8b-instruct:free",
-  "google/gemma-2-9b-it:free",
-  "mistralai/mistral-7b-instruct:free",
+  "minimax/minimax-m2.7:free",
+  "nvidia/nemotron-3-super-120b-a12b:free",
+  "google/gemma-4-31b-it:free",
 ];
 
 async function tryOllama(prompt) {
