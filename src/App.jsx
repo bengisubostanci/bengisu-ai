@@ -61,11 +61,6 @@ export default function App() {
   const [stripeLoading, setStripeLoading] = useState(false);
   const [stripeError, setStripeError] = useState('');
 
-  const [activePatients] = useState([
-    { id: 1, name: "Canan Öz", status: "Seans Zamanı", type: "Anksiyete / Panik Bozukluk", lastSession: "2 hafta önce", time: "Bugün 14:00", attendance: "%100", totalSessions: 8, revenue: "2,400 TL" },
-    { id: 2, name: "Ahmet Yılmaz", status: "Aktif", type: "Depresif Bozukluk", lastSession: "5 gün önce", time: "Yarın 11:30", attendance: "%85", totalSessions: 12, revenue: "3,600 TL" }
-  ]);
-
   const [therapistProfile, setTherapistProfile] = useState({
     title: "Uzm. Psk. Bengisu Bostancı",
     bio: "Kırıkkale Üniversitesi altyapısıyla klinik psikolojiyi harmanlayan, yapay zeka destekli og veri odaklı bilişsel davranışçı terapia (BDT) uzmanı.",
@@ -1964,9 +1959,15 @@ export default function App() {
   if (currentPage === 'dashboard') {
     const paidAppointments = appointments.filter(a => a.payment_status === 'paid');
     const totalIncome = paidAppointments.length * Number(therapistProfile.sessionFee || 0);
+    const todayStr = new Date().toISOString().split('T')[0];
+    const myConfirmedAppointments = appointments
+      .filter(a => a.status === 'confirmed')
+      .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+    const uniqueClientCount = new Set(myConfirmedAppointments.map(a => a.user_id)).size;
+    const todaysSessionCount = myConfirmedAppointments.filter(a => a.date === todayStr).length;
     const stats = [
-      { label: "Aktif Danışan", value: activePatients.length, icon: Users, color: "bg-indigo-50 text-indigo-600 border-indigo-100" },
-      { label: "Bugünkü Seans", value: 1, icon: Calendar, color: "bg-amber-50 text-amber-600 border-amber-100" },
+      { label: "Aktif Danışan", value: uniqueClientCount, icon: Users, color: "bg-indigo-50 text-indigo-600 border-indigo-100" },
+      { label: "Bugünkü Seans", value: todaysSessionCount, icon: Calendar, color: "bg-amber-50 text-amber-600 border-amber-100" },
       { label: "Toplam Gelir", value: `${totalIncome.toLocaleString('tr-TR')} TL`, icon: DollarSign, color: "bg-emerald-50 text-emerald-600 border-emerald-100" },
     ];
 
@@ -2063,38 +2064,43 @@ export default function App() {
                 </div>
 
                 <div className="space-y-3">
-                  {activePatients.map(patient => (
-                    <div
-                      key={patient.id}
-                      className="bg-white border border-slate-200 rounded-2xl p-5 flex items-center justify-between gap-4 shadow-sm hover:shadow-md hover:border-indigo-200 transition-all duration-200"
-                    >
-                      <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-600 flex items-center justify-center text-white font-black text-xl shadow-md shrink-0">
-                          {patient.name.charAt(0)}
-                        </div>
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <h4 className="font-extrabold text-base text-slate-900">{patient.name}</h4>
-                            <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${patient.status === 'Seans Zamanı' ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse' : 'bg-emerald-50 text-emerald-700 border border-emerald-100'}`}>
-                              {patient.status}
-                            </span>
-                          </div>
-                          <p className="text-sm text-slate-500">{patient.type}</p>
-                          <div className="flex items-center gap-4 text-xs text-slate-400">
-                            <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" />{patient.time}</span>
-                            <span className="flex items-center gap-1.5"><CheckCircle className="w-3.5 h-3.5 text-emerald-500" />Devam: {patient.attendance}</span>
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => handleSeansOdasıBaslat(patient.id)}
-                        className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold px-5 py-3 rounded-xl shadow-md transition-all flex items-center gap-2 shrink-0"
-                      >
-                        <Video className="w-4 h-4" />
-                        Seansı Başlat
-                      </button>
+                  {myConfirmedAppointments.length === 0 ? (
+                    <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-400 text-sm">
+                      Henüz onaylanmış bir randevunuz yok.
                     </div>
-                  ))}
+                  ) : (
+                    myConfirmedAppointments.map(apt => (
+                      <div
+                        key={apt.id}
+                        className="bg-white border border-slate-200 rounded-2xl p-5 flex items-center justify-between gap-4 shadow-sm hover:shadow-md hover:border-indigo-200 transition-all duration-200"
+                      >
+                        <div className="flex items-center gap-4">
+                          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-600 flex items-center justify-center text-white font-black text-xl shadow-md shrink-0">
+                            {apt.patient_name?.charAt(0) || 'D'}
+                          </div>
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <h4 className="font-extrabold text-base text-slate-900">{apt.patient_name || 'Danışan'}</h4>
+                              <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${apt.date === todayStr ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse' : 'bg-emerald-50 text-emerald-700 border border-emerald-100'}`}>
+                                {apt.date === todayStr ? 'Bugün' : 'Yaklaşan'}
+                              </span>
+                            </div>
+                            {apt.notes && <p className="text-sm text-slate-500">{apt.notes}</p>}
+                            <div className="flex items-center gap-4 text-xs text-slate-400">
+                              <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" />{new Date(apt.date + 'T12:00:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} · {apt.time}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => handleSeansOdasıBaslat(apt.id)}
+                          className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold px-5 py-3 rounded-xl shadow-md transition-all flex items-center gap-2 shrink-0"
+                        >
+                          <Video className="w-4 h-4" />
+                          Seansı Başlat
+                        </button>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             )}
