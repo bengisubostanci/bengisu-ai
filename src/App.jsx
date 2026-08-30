@@ -1977,6 +1977,15 @@ export default function App() {
     const pastAppointments = myConfirmedAppointments
       .filter(a => a.date < todayStr)
       .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+    // Seans saatinden 15 dk öncesinden, başlangıçtan 90 dk sonrasına kadar "yaklaşan/devam eden" say
+    const isSessionImminent = (apt) => {
+      if (apt.date !== todayStr) return false;
+      const [h, m] = apt.time.split(':').map(Number);
+      const sessionDate = new Date();
+      sessionDate.setHours(h, m, 0, 0);
+      const diffMinutes = (sessionDate.getTime() - nowTick) / 60000;
+      return diffMinutes <= 15 && diffMinutes >= -90;
+    };
     const stats = [
       { label: "Aktif Danışan", value: uniqueClientCount, icon: Users, color: "bg-indigo-50 text-indigo-600 border-indigo-100" },
       { label: "Bugünkü Seans", value: todaysSessionCount, icon: Calendar, color: "bg-amber-50 text-amber-600 border-amber-100" },
@@ -2076,15 +2085,6 @@ export default function App() {
                 </div>
 
                 {(() => {
-                  // Seans saatinden 15 dk öncesinden, başlangıçtan 90 dk sonrasına kadar "yaklaşan/devam eden" say
-                  const isSessionImminent = (apt) => {
-                    if (apt.date !== todayStr) return false;
-                    const [h, m] = apt.time.split(':').map(Number);
-                    const sessionDate = new Date();
-                    sessionDate.setHours(h, m, 0, 0);
-                    const diffMinutes = (sessionDate.getTime() - nowTick) / 60000;
-                    return diffMinutes <= 15 && diffMinutes >= -90;
-                  };
                   const renderAppointmentCard = (apt, { isPast }) => (
                     <div
                       key={apt.id}
@@ -2244,51 +2244,76 @@ export default function App() {
                       </div>
                     </div>
 
-                    {confirmed.length === 0 ? (
-                      <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-400 text-sm">
-                        Onaylı randevu yok
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {confirmed.map(apt => (
-                          <div key={apt.id} className="bg-white border border-slate-200 rounded-2xl p-4 flex items-center justify-between gap-4 shadow-sm">
-                            <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-500 to-violet-600 flex items-center justify-center text-white font-black shadow-md shrink-0">
-                                {apt.patient_name?.charAt(0) || 'D'}
-                              </div>
-                              <div>
-                                <p className="font-extrabold text-sm text-slate-900">{apt.patient_name}</p>
-                                <div className="flex items-center gap-3 text-xs text-slate-400 mt-0.5">
-                                  <span>{new Date(apt.date).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })}</span>
-                                  <span>·</span>
-                                  <span>{apt.time}</span>
-                                </div>
+                    {(() => {
+                      const renderConfirmedCard = (apt, { isPast }) => (
+                        <div key={apt.id} className={`bg-white border border-slate-200 rounded-2xl p-4 flex items-center justify-between gap-4 shadow-sm ${isPast ? 'opacity-70' : ''}`}>
+                          <div className="flex items-center gap-3">
+                            <div className={`w-10 h-10 rounded-xl bg-gradient-to-tr ${isPast ? 'from-slate-400 to-slate-500' : 'from-indigo-500 to-violet-600'} flex items-center justify-center text-white font-black shadow-md shrink-0`}>
+                              {apt.patient_name?.charAt(0) || 'D'}
+                            </div>
+                            <div>
+                              <p className="font-extrabold text-sm text-slate-900">{apt.patient_name}</p>
+                              <div className="flex items-center gap-3 text-xs text-slate-400 mt-0.5">
+                                <span>{new Date(apt.date).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })}</span>
+                                <span>·</span>
+                                <span>{apt.time}</span>
                               </div>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              {apt.payment_status === 'paid' ? (
-                                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                                  <DollarSign className="w-3 h-3" /> Ödendi
-                                </span>
-                              ) : (
-                                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-                                  Ödeme Bekleniyor
-                                </span>
-                              )}
-                              <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${statusBadge(apt.status)}`}>
-                                {statusLabel(apt.status)}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {apt.payment_status === 'paid' ? (
+                              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                                <DollarSign className="w-3 h-3" /> Ödendi
                               </span>
+                            ) : (
+                              <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                                Ödeme Bekleniyor
+                              </span>
+                            )}
+                            <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${statusBadge(apt.status)}`}>
+                              {isPast ? 'Geçmiş' : statusLabel(apt.status)}
+                            </span>
+                            {!isPast && (
                               <button
                                 onClick={() => handleSeansOdasıBaslat(apt.id)}
-                                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-1.5"
+                                className={`px-3 py-1.5 text-white text-xs font-bold rounded-xl transition-all flex items-center gap-1.5 ${isSessionImminent(apt) ? 'bg-amber-500 hover:bg-amber-600 animate-pulse' : 'bg-indigo-600 hover:bg-indigo-700'}`}
                               >
                                 <Video className="w-3.5 h-3.5" /> Seansı Başlat
                               </button>
-                            </div>
+                            )}
                           </div>
-                        ))}
-                      </div>
-                    )}
+                        </div>
+                      );
+                      return (
+                        <>
+                          {upcomingAppointments.length === 0 ? (
+                            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-400 text-sm">
+                              Yaklaşan onaylı randevu yok
+                            </div>
+                          ) : (
+                            <div className="space-y-2">
+                              {upcomingAppointments.map(apt => renderConfirmedCard(apt, { isPast: false }))}
+                            </div>
+                          )}
+
+                          {pastAppointments.length > 0 && (
+                            <div className="pt-2">
+                              <button
+                                onClick={() => setShowPastSessions(v => !v)}
+                                className="w-full text-center text-sm font-bold text-slate-500 hover:text-slate-700 py-3 rounded-xl border border-dashed border-slate-300 hover:border-slate-400 transition-all"
+                              >
+                                {showPastSessions ? 'Geçmiş Randevuları Gizle' : `Geçmiş Randevuları Göster (${pastAppointments.length})`}
+                              </button>
+                              {showPastSessions && (
+                                <div className="space-y-2 mt-3">
+                                  {pastAppointments.map(apt => renderConfirmedCard(apt, { isPast: true }))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
               );
