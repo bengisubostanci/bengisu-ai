@@ -74,6 +74,11 @@ export default function App() {
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileSaveSuccess, setProfileSaveSuccess] = useState(false);
   const [showPastSessions, setShowPastSessions] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(id);
+  }, []);
 
   const [clientHomework, setClientHomework] = useState([
     { id: 1, task: "Her sabah 5 dakika diyafram nefesi egzersizi", done: false },
@@ -2071,6 +2076,15 @@ export default function App() {
                 </div>
 
                 {(() => {
+                  // Seans saatinden 15 dk öncesinden, başlangıçtan 90 dk sonrasına kadar "yaklaşan/devam eden" say
+                  const isSessionImminent = (apt) => {
+                    if (apt.date !== todayStr) return false;
+                    const [h, m] = apt.time.split(':').map(Number);
+                    const sessionDate = new Date();
+                    sessionDate.setHours(h, m, 0, 0);
+                    const diffMinutes = (sessionDate.getTime() - nowTick) / 60000;
+                    return diffMinutes <= 15 && diffMinutes >= -90;
+                  };
                   const renderAppointmentCard = (apt, { isPast }) => (
                     <div
                       key={apt.id}
@@ -2096,7 +2110,7 @@ export default function App() {
                       {!isPast && (
                         <button
                           onClick={() => handleSeansOdasıBaslat(apt.id)}
-                          className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold px-5 py-3 rounded-xl shadow-md transition-all flex items-center gap-2 shrink-0"
+                          className={`text-white text-sm font-bold px-5 py-3 rounded-xl shadow-md transition-all flex items-center gap-2 shrink-0 ${isSessionImminent(apt) ? 'bg-amber-500 hover:bg-amber-600 animate-pulse' : 'bg-indigo-600 hover:bg-indigo-700'}`}
                         >
                           <Video className="w-4 h-4" />
                           Seansı Başlat
