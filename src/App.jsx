@@ -73,6 +73,7 @@ export default function App() {
 
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileSaveSuccess, setProfileSaveSuccess] = useState(false);
+  const [showPastSessions, setShowPastSessions] = useState(false);
 
   const [clientHomework, setClientHomework] = useState([
     { id: 1, task: "Her sabah 5 dakika diyafram nefesi egzersizi", done: false },
@@ -1965,6 +1966,12 @@ export default function App() {
       .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
     const uniqueClientCount = new Set(myConfirmedAppointments.map(a => a.user_id)).size;
     const todaysSessionCount = myConfirmedAppointments.filter(a => a.date === todayStr).length;
+    // Günü geçmemiş (bugün dahil) randevular önce, en yakın tarihli en üstte;
+    // geçmiş randevular ayrı bir bölümde, en yeni yapılan en üstte olacak şekilde.
+    const upcomingAppointments = myConfirmedAppointments.filter(a => a.date >= todayStr);
+    const pastAppointments = myConfirmedAppointments
+      .filter(a => a.date < todayStr)
+      .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
     const stats = [
       { label: "Aktif Danışan", value: uniqueClientCount, icon: Users, color: "bg-indigo-50 text-indigo-600 border-indigo-100" },
       { label: "Bugünkü Seans", value: todaysSessionCount, icon: Calendar, color: "bg-amber-50 text-amber-600 border-amber-100" },
@@ -2063,34 +2070,30 @@ export default function App() {
                   ))}
                 </div>
 
-                <div className="space-y-3">
-                  {myConfirmedAppointments.length === 0 ? (
-                    <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-400 text-sm">
-                      Henüz onaylanmış bir randevunuz yok.
-                    </div>
-                  ) : (
-                    myConfirmedAppointments.map(apt => (
-                      <div
-                        key={apt.id}
-                        className="bg-white border border-slate-200 rounded-2xl p-5 flex items-center justify-between gap-4 shadow-sm hover:shadow-md hover:border-indigo-200 transition-all duration-200"
-                      >
-                        <div className="flex items-center gap-4">
-                          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 to-violet-600 flex items-center justify-center text-white font-black text-xl shadow-md shrink-0">
-                            {apt.patient_name?.charAt(0) || 'D'}
+                {(() => {
+                  const renderAppointmentCard = (apt, { isPast }) => (
+                    <div
+                      key={apt.id}
+                      className={`bg-white border border-slate-200 rounded-2xl p-5 flex items-center justify-between gap-4 shadow-sm transition-all duration-200 ${isPast ? 'opacity-70' : 'hover:shadow-md hover:border-indigo-200'}`}
+                    >
+                      <div className="flex items-center gap-4">
+                        <div className={`w-12 h-12 rounded-2xl bg-gradient-to-tr ${isPast ? 'from-slate-400 to-slate-500' : 'from-indigo-500 to-violet-600'} flex items-center justify-center text-white font-black text-xl shadow-md shrink-0`}>
+                          {apt.patient_name?.charAt(0) || 'D'}
+                        </div>
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <h4 className="font-extrabold text-base text-slate-900">{apt.patient_name || 'Danışan'}</h4>
+                            <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${isPast ? 'bg-slate-100 text-slate-500 border border-slate-200' : apt.date === todayStr ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse' : 'bg-emerald-50 text-emerald-700 border border-emerald-100'}`}>
+                              {isPast ? 'Geçmiş' : apt.date === todayStr ? 'Bugün' : 'Yaklaşan'}
+                            </span>
                           </div>
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <h4 className="font-extrabold text-base text-slate-900">{apt.patient_name || 'Danışan'}</h4>
-                              <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${apt.date === todayStr ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse' : 'bg-emerald-50 text-emerald-700 border border-emerald-100'}`}>
-                                {apt.date === todayStr ? 'Bugün' : 'Yaklaşan'}
-                              </span>
-                            </div>
-                            {apt.notes && <p className="text-sm text-slate-500">{apt.notes}</p>}
-                            <div className="flex items-center gap-4 text-xs text-slate-400">
-                              <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" />{new Date(apt.date + 'T12:00:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} · {apt.time}</span>
-                            </div>
+                          {apt.notes && <p className="text-sm text-slate-500">{apt.notes}</p>}
+                          <div className="flex items-center gap-4 text-xs text-slate-400">
+                            <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" />{new Date(apt.date + 'T12:00:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} · {apt.time}</span>
                           </div>
                         </div>
+                      </div>
+                      {!isPast && (
                         <button
                           onClick={() => handleSeansOdasıBaslat(apt.id)}
                           className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold px-5 py-3 rounded-xl shadow-md transition-all flex items-center gap-2 shrink-0"
@@ -2098,10 +2101,37 @@ export default function App() {
                           <Video className="w-4 h-4" />
                           Seansı Başlat
                         </button>
-                      </div>
-                    ))
-                  )}
-                </div>
+                      )}
+                    </div>
+                  );
+                  return (
+                    <div className="space-y-3">
+                      {upcomingAppointments.length === 0 ? (
+                        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-400 text-sm">
+                          Henüz onaylanmış yaklaşan bir randevunuz yok.
+                        </div>
+                      ) : (
+                        upcomingAppointments.map(apt => renderAppointmentCard(apt, { isPast: false }))
+                      )}
+
+                      {pastAppointments.length > 0 && (
+                        <div className="pt-2">
+                          <button
+                            onClick={() => setShowPastSessions(v => !v)}
+                            className="w-full text-center text-sm font-bold text-slate-500 hover:text-slate-700 py-3 rounded-xl border border-dashed border-slate-300 hover:border-slate-400 transition-all"
+                          >
+                            {showPastSessions ? 'Geçmiş Seansları Gizle' : `Geçmiş Seansları Göster (${pastAppointments.length})`}
+                          </button>
+                          {showPastSessions && (
+                            <div className="space-y-3 mt-3">
+                              {pastAppointments.map(apt => renderAppointmentCard(apt, { isPast: true }))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
