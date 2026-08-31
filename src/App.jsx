@@ -91,11 +91,9 @@ export default function App() {
   const [questionHints, setQuestionHints] = useState('');
   const [hintsLoading, setHintsLoading] = useState(false);
 
-  const [dsmSemptomlar] = useState([
-    { id: 1, ad: "Somatik Sıkışma (Göğüs ağrısı/Nefes darlığı)", oran: 75, color: "from-rose-500 to-orange-500", glow: "shadow-rose-500/40" },
-    { id: 2, ad: "Anksiyete Sıklığı / Kaçınma", oran: 45, color: "from-amber-500 to-yellow-500", glow: "shadow-amber-500/40" },
-    { id: 3, ad: "Bilişsel Çarpıtma (Felaketleştirme)", oran: 60, color: "from-violet-500 to-indigo-500", glow: "shadow-violet-500/40" }
-  ]);
+  const [dsmSemptomlar, setDsmSemptomlar] = useState([]);
+  const [dsmLoading, setDsmLoading] = useState(false);
+  const [dsmError, setDsmError] = useState('');
 
   // Randevu sistemi state'leri
   const [appointments, setAppointments] = useState([]);
@@ -687,6 +685,46 @@ export default function App() {
       setQuestionHints('İpucu oluşturulamadı, lütfen tekrar deneyin.');
     }
     setHintsLoading(false);
+  };
+
+  const DSM_PANEL_COLORS = [
+    { color: "from-rose-500 to-orange-500", glow: "shadow-rose-500/40" },
+    { color: "from-amber-500 to-yellow-500", glow: "shadow-amber-500/40" },
+    { color: "from-violet-500 to-indigo-500", glow: "shadow-violet-500/40" },
+  ];
+
+  // Danışanın konuşmalarındaki davranışsal/duygusal örüntüleri (tanı KOYMADAN,
+  // sadece gözlemsel takip amacıyla) çıkarıp bu oturumun paneline yansıtır.
+  const generateDsmAnalysis = async () => {
+    const currentTranscripts = transcriptsRef.current;
+    if (currentTranscripts.length < 2) return;
+    setDsmLoading(true);
+    setDsmError('');
+    const transcriptText = currentTranscripts.map(t => `${t.speaker}: ${t.text}`).join('\n');
+    const prompt = `Aşağıda bir terapi seansının transkripti var. SADECE danışanın konuşmalarına dayanarak, gözlemlenen davranışsal/duygusal örüntüleri belirle (klinik tanı koyma, sadece örüntü takibi). En fazla 3 örüntü seç. Her biri için kısa bir Türkçe isim ("ad") ve transkriptteki belirginliğine göre kabaca bir yoğunluk yüzdesi ("oran", 0-100 arası tam sayı) ver. SADECE şu formatta geçerli bir JSON dizisi döndür, başka hiçbir açıklama veya metin ekleme: [{"ad": "...", "oran": 60}]\n\nTranskript:\n${transcriptText}`;
+    try {
+      const { data, error } = await supabase.functions.invoke('ai-generate', { body: { prompt } });
+      if (error || !data?.response) throw new Error('boş yanıt');
+      const match = data.response.match(/\[[\s\S]*\]/);
+      const parsed = JSON.parse(match ? match[0] : data.response);
+      const cleaned = parsed
+        .filter(p => p && typeof p.ad === 'string' && p.ad.trim())
+        .slice(0, 3)
+        .map((p, i) => ({
+          id: i,
+          ad: p.ad.trim(),
+          oran: Math.max(0, Math.min(100, Math.round(Number(p.oran)) || 0)),
+          ...DSM_PANEL_COLORS[i % DSM_PANEL_COLORS.length],
+        }));
+      if (cleaned.length === 0) throw new Error('boş sonuç');
+      setDsmSemptomlar(cleaned);
+      if (activeSessionId) {
+        await supabase.from('sessions_nosql').update({ dsm_analysis: cleaned }).eq('id', activeSessionId);
+      }
+    } catch (e) {
+      setDsmError('Analiz oluşturulamadı, lütfen tekrar deneyin.');
+    }
+    setDsmLoading(false);
   };
 
   useEffect(() => {
@@ -4570,18 +4608,39 @@ export default function App() {
             </div>
 
             {userRole === 'therapist' ? (
-              <div className="grid grid-cols-3 gap-4 h-36">
-                {dsmSemptomlar.map(s => (
-                  <div key={s.id} className="p-4 bg-slate-900/60 border border-slate-800/80 rounded-2xl flex flex-col justify-between shadow-xl backdrop-blur-sm">
-                    <span className="text-[10px] font-black tracking-widest uppercase text-slate-400 truncate">{s.ad}</span>
-                    <div className="space-y-2 mt-2">
-                      <span className="text-2xl font-black text-white tracking-tight">%{s.oran}</span>
-                      <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-                        <div className={`h-full bg-gradient-to-r ${s.color} rounded-full transition-all duration-500 shadow-[0_0_8px] ${s.glow}`} style={{ width: `${s.oran}%` }}></div>
-                      </div>
-                    </div>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[10px] font-black tracking-widest uppercase text-slate-400">DSM-5 Örüntü Analizi (AI, tanı amaçlı değildir)</span>
+                  <button
+                    onClick={generateDsmAnalysis}
+                    disabled={dsmLoading || transcripts.length < 2}
+                    className="text-[10px] font-bold px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition-all shrink-0"
+                  >
+                    {dsmLoading ? 'Analiz Ediliyor...' : dsmSemptomlar.length > 0 ? 'Yenile' : 'Analiz Et'}
+                  </button>
+                </div>
+                {dsmError && <p className="text-[10px] text-rose-400 px-1">{dsmError}</p>}
+                {dsmSemptomlar.length === 0 ? (
+                  <div className="h-28 bg-slate-900/60 border border-slate-800/80 rounded-2xl flex items-center justify-center text-center px-6">
+                    <p className="text-xs text-slate-500 font-medium">
+                      {transcripts.length < 2 ? 'Analiz için yeterli konuşma birikince burada görünecek.' : 'Seanstaki konuşmalardan örüntü analizi için "Analiz Et"e bas.'}
+                    </p>
                   </div>
-                ))}
+                ) : (
+                  <div className="grid grid-cols-3 gap-4 h-28">
+                    {dsmSemptomlar.map(s => (
+                      <div key={s.id} className="p-4 bg-slate-900/60 border border-slate-800/80 rounded-2xl flex flex-col justify-between shadow-xl backdrop-blur-sm">
+                        <span className="text-[10px] font-black tracking-widest uppercase text-slate-400 truncate">{s.ad}</span>
+                        <div className="space-y-2 mt-2">
+                          <span className="text-2xl font-black text-white tracking-tight">%{s.oran}</span>
+                          <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                            <div className={`h-full bg-gradient-to-r ${s.color} rounded-full transition-all duration-500 shadow-[0_0_8px] ${s.glow}`} style={{ width: `${s.oran}%` }}></div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="bg-slate-900/60 border border-slate-800 p-5 rounded-2xl h-36 flex flex-col justify-between backdrop-blur-sm">
