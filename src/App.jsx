@@ -95,6 +95,10 @@ export default function App() {
   const [dsmLoading, setDsmLoading] = useState(false);
   const [dsmError, setDsmError] = useState('');
 
+  const [keyThemes, setKeyThemes] = useState([]);
+  const [themesLoading, setThemesLoading] = useState(false);
+  const [themesError, setThemesError] = useState('');
+
   // Randevu sistemi state'leri
   const [appointments, setAppointments] = useState([]);
   const [newAppointment, setNewAppointment] = useState({ date: '', time: '10:00', notes: '' });
@@ -725,6 +729,35 @@ export default function App() {
       setDsmError('Analiz oluşturulamadı, lütfen tekrar deneyin.');
     }
     setDsmLoading(false);
+  };
+
+  // Konuşmada geçen önemli konuları (iş stresi, uyku sorunu vb.) kısa
+  // etiketler halinde çıkarır — terapist seans sırasında kenarda görür.
+  const generateKeyThemes = async () => {
+    const currentTranscripts = transcriptsRef.current;
+    if (currentTranscripts.length < 2) return;
+    setThemesLoading(true);
+    setThemesError('');
+    const transcriptText = currentTranscripts.map(t => `${t.speaker}: ${t.text}`).join('\n');
+    const prompt = `Aşağıda bir terapi seansının transkripti var. Konuşmada geçen önemli konu/tema başlıklarını kısa etiketler halinde çıkar (örnek: "İş stresi", "Uyku sorunu", "Aile ilişkileri"). En fazla 5 etiket seç, her biri 1-3 kelime olsun. SADECE şu formatta bir JSON dizisi döndür, başka hiçbir açıklama/metin ekleme: ["İş stresi", "Uyku sorunu"]\n\nTranskript:\n${transcriptText}`;
+    try {
+      const { data, error } = await supabase.functions.invoke('ai-generate', { body: { prompt } });
+      if (error || !data?.response) throw new Error('boş yanıt');
+      const match = data.response.match(/\[[\s\S]*\]/);
+      const parsed = JSON.parse(match ? match[0] : data.response);
+      const cleaned = parsed
+        .filter(t => typeof t === 'string' && t.trim())
+        .map(t => t.trim())
+        .slice(0, 5);
+      if (cleaned.length === 0) throw new Error('boş sonuç');
+      setKeyThemes(cleaned);
+      if (activeSessionId) {
+        await supabase.from('sessions_nosql').update({ key_themes: cleaned }).eq('id', activeSessionId);
+      }
+    } catch (e) {
+      setThemesError('Temalar çıkarılamadı, lütfen tekrar deneyin.');
+    }
+    setThemesLoading(false);
   };
 
   useEffect(() => {
@@ -4672,6 +4705,29 @@ export default function App() {
                     </div>
                   ))}
                 </div>
+              </div>
+
+              <div className="bg-slate-900/60 border border-slate-800/80 rounded-[20px] p-4 space-y-2.5 backdrop-blur-sm shadow-xl">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black tracking-widest uppercase text-slate-400">Anahtar Temalar</span>
+                  <button
+                    onClick={generateKeyThemes}
+                    disabled={themesLoading || transcripts.length < 2}
+                    className="text-[10px] font-bold px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white transition-all shrink-0"
+                  >
+                    {themesLoading ? 'Bulunuyor...' : keyThemes.length > 0 ? 'Yenile' : 'Temaları Bul'}
+                  </button>
+                </div>
+                {themesError && <p className="text-[10px] text-rose-400">{themesError}</p>}
+                {keyThemes.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {keyThemes.map((theme, i) => (
+                      <span key={i} className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-teal-950/50 border border-teal-800/60 text-teal-300">
+                        {theme}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="bg-slate-900/60 border border-slate-800/80 rounded-[20px] p-4 space-y-3 backdrop-blur-sm shadow-xl">
