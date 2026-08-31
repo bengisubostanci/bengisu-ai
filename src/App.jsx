@@ -915,14 +915,30 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPage, clientTab, activeTab, authUser]);
 
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  // "Randevu Al" formu terapist listesine hiç uğramadan (calendar'dan direkt)
+  // açılabildiği için selectedListTherapist boş olabiliyor — bu durumda
+  // önce mevcut bir randevudan, sonra tek terapistli kurulumdan gerçek
+  // terapist kimliğini bulmaya çalışır. Asla therapistProfile.title gibi
+  // görünen bir metni therapist_id olarak kaydetmez.
+  const resolveMyTherapistId = async () => {
+    if (selectedListTherapist?.id) return selectedListTherapist.id;
+    const existing = appointments.find(a => a.user_id === authUser?.id && a.status !== 'cancelled')?.therapist_id;
+    if (existing && UUID_RE.test(existing)) return existing;
+    const { data } = await supabase.from('therapists_nosql').select('user_id').limit(1).maybeSingle();
+    return data?.user_id || null;
+  };
+
   const bookAppointment = async () => {
     if (!newAppointment.date || !newAppointment.time) return;
     setBookingLoading(true);
     try {
+      const therapistId = await resolveMyTherapistId();
       const { error } = await supabase.from('appointments').insert([{
         user_id: authUser?.id,
         patient_name: authUser?.user_metadata?.full_name || authUser?.email || 'Danışan',
-        therapist_id: selectedListTherapist?.id || therapistProfile.title,
+        therapist_id: therapistId,
         date: newAppointment.date,
         time: newAppointment.time,
         notes: newAppointment.notes,
@@ -973,7 +989,7 @@ export default function App() {
       return;
     }
     // Ödeme başarılı — kaydetmeden önce bu slotun bu arada başka biri tarafından alınmadığını doğrula
-    const therapistIdForBooking = selectedListTherapist?.id || therapistProfile.title;
+    const therapistIdForBooking = await resolveMyTherapistId();
     const { data: conflictTimes } = await supabase.rpc('get_booked_slots', { p_therapist_id: String(therapistIdForBooking), p_date: selectedBookingDate });
     const conflicting = (conflictTimes || []).some(r => r.slot_time === selectedBookingTime);
     if (conflicting) {
