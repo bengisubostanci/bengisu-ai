@@ -168,6 +168,7 @@ export default function App() {
   const [chatInput, setChatInput] = useState('');
   const [chatSending, setChatSending] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
+  const [chatSendError, setChatSendError] = useState('');
   const [myClients, setMyClients] = useState([]);
   const [activeChatClientId, setActiveChatClientId] = useState(null);
   const messagesChannelRef = useRef(null);
@@ -855,6 +856,7 @@ export default function App() {
   const loadMessages = async (clientId, therapistId) => {
     if (!clientId || !therapistId) { setChatMessages([]); return; }
     setChatLoading(true);
+    setChatSendError('');
     const { data, error } = await supabase
       .from('messages')
       .select('*')
@@ -870,7 +872,7 @@ export default function App() {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `thread_client_id=eq.${clientId}` },
         payload => {
           if (payload.new.thread_therapist_id === therapistId) {
-            setChatMessages(prev => [...prev, payload.new]);
+            setChatMessages(prev => prev.some(m => m.id === payload.new.id) ? prev : [...prev, payload.new]);
           }
         }
       )
@@ -878,17 +880,26 @@ export default function App() {
   };
 
   const sendMessage = async (clientId, therapistId) => {
-    if (!chatInput.trim() || !authUser || !clientId || !therapistId) return;
+    const body = chatInput.trim();
+    if (!body || !authUser || !clientId || !therapistId) return;
     setChatSending(true);
+    setChatSendError('');
     const senderName = userRole === 'therapist' ? (therapistProfile.title || 'Terapist') : (authUser.user_metadata?.full_name || authUser.email || 'Danışan');
-    const { error } = await supabase.from('messages').insert([{
+    const { data, error } = await supabase.from('messages').insert([{
       thread_client_id: clientId,
       thread_therapist_id: therapistId,
       sender_id: authUser.id,
       sender_name: senderName,
-      body: chatInput.trim(),
-    }]);
-    if (!error) setChatInput('');
+      body,
+    }]).select().single();
+    if (!error) {
+      setChatInput('');
+      // Realtime her zaman güvenilir çalışmayabilir (replikasyon kapalıysa),
+      // bu yüzden gönderilen mesajı ekrana anında kendimiz ekliyoruz.
+      if (data) setChatMessages(prev => prev.some(m => m.id === data.id) ? prev : [...prev, data]);
+    } else {
+      setChatSendError('Mesaj gönderilemedi: ' + error.message);
+    }
     setChatSending(false);
   };
 
@@ -911,7 +922,7 @@ export default function App() {
       const { error } = await supabase.from('appointments').insert([{
         user_id: authUser?.id,
         patient_name: authUser?.user_metadata?.full_name || authUser?.email || 'Danışan',
-        therapist_id: therapistProfile.title,
+        therapist_id: selectedListTherapist?.id || therapistProfile.title,
         date: newAppointment.date,
         time: newAppointment.time,
         notes: newAppointment.notes,
@@ -2498,6 +2509,9 @@ export default function App() {
                             </div>
                           ))}
                         </div>
+                        {chatSendError && (
+                          <p className="px-4 pt-2 text-xs font-semibold text-rose-600">{chatSendError}</p>
+                        )}
                         <div className="p-4 border-t border-slate-100 flex gap-2">
                           <input
                             type="text"
@@ -3130,6 +3144,9 @@ export default function App() {
                         </div>
                       ))}
                     </div>
+                    {chatSendError && (
+                      <p className="px-4 pt-2 text-xs font-semibold text-rose-600">{chatSendError}</p>
+                    )}
                     <div className="p-4 border-t border-slate-100 flex gap-2">
                       <input
                         type="text"
