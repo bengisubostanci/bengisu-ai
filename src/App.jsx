@@ -4,7 +4,7 @@ import {
   User, CheckCircle, Clock, Search, Sliders, MessageSquare,
   ChevronRight, Brain, Plus, Sparkles, Send, FileText, ChevronLeft, UserPlus,
   Users, Calendar, Globe, ArrowRight, Check, Star, Lock, Save, Edit3, Home,
-  DollarSign, Award, Bookmark, Radio, ShieldAlert, Database, Heart
+  DollarSign, Award, Bookmark, Radio, ShieldAlert, Database, Heart, Menu, X
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import { Room, RoomEvent, Track } from 'livekit-client';
@@ -106,6 +106,8 @@ export default function App() {
   const [bookingSuccess, setBookingSuccess] = useState(false);
   const [clientTab, setClientTab] = useState('overview');
   const [homeSection, setHomeSection] = useState('main');
+  const [homeMobileMenuOpen, setHomeMobileMenuOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [calMonth, setCalMonth] = useState(new Date().getMonth());
   const [calYear, setCalYear] = useState(new Date().getFullYear());
   const [calSelectedDate, setCalSelectedDate] = useState(new Date().toISOString().split('T')[0]);
@@ -1159,6 +1161,30 @@ export default function App() {
           .stat-card { background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:24px;padding:48px 32px;text-align:center; }
           .footer-link { font-size:13px;color:rgba(255,255,255,.32);background:none;border:none;cursor:pointer;transition:color .2s; }
           .footer-link:hover { color:rgba(255,255,255,.75); }
+          .nav-links { display:flex;gap:36px; }
+          .nav-hamburger { display:none;background:none;border:none;color:#fff;cursor:pointer;padding:6px;align-items:center;justify-content:center; }
+          @media (max-width:760px) {
+            .nav-links { display:none; }
+            .nav-links.open { display:flex;flex-direction:column;position:absolute;top:64px;left:0;right:0;background:#071828;padding:24px 28px;gap:20px;border-bottom:1px solid rgba(255,255,255,.07);z-index:60; }
+            .nav-hamburger { display:flex; }
+          }
+          .feat-grid { display:grid;grid-template-columns:repeat(4,1fr);gap:14px; }
+          .stats-grid { max-width:1160px;margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr);gap:24px; }
+          @media (max-width:900px) {
+            .feat-grid { grid-template-columns:repeat(2,1fr); }
+          }
+          @media (max-width:560px) {
+            .feat-grid { grid-template-columns:1fr; }
+          }
+          @media (max-width:640px) {
+            .stats-grid { grid-template-columns:1fr; }
+          }
+          @media (max-width:720px) {
+            .step-row { justify-content:flex-start!important; }
+            .step-card { width:100%!important; }
+            .step-dot { display:none; }
+            .step-line { display:none; }
+          }
         `}</style>
 
         {/* ── NAVBAR ── */}
@@ -1173,7 +1199,7 @@ export default function App() {
               </span>
             </div>
 
-            <div style={{ display:'flex',gap:36 }}>
+            <div className={`nav-links${homeMobileMenuOpen ? ' open' : ''}`}>
               {[
                 { label: 'Nasıl Çalışır', id: 'nasil-calisir' },
                 { label: 'Özellikler', id: 'ozellikler' },
@@ -1183,7 +1209,7 @@ export default function App() {
                 <button
                   key={item.label}
                   className="nav-link"
-                  onClick={() => item.action ? item.action() : document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth' })}
+                  onClick={() => { setHomeMobileMenuOpen(false); item.action ? item.action() : document.getElementById(item.id)?.scrollIntoView({ behavior: 'smooth' }); }}
                 >
                   {item.label}
                 </button>
@@ -1191,6 +1217,9 @@ export default function App() {
             </div>
 
             <div style={{ display:'flex',gap:12,alignItems:'center' }}>
+              <button className="nav-hamburger" onClick={() => setHomeMobileMenuOpen(v => !v)} aria-label="Menü">
+                {homeMobileMenuOpen ? <X style={{ width:20,height:20 }} /> : <Menu style={{ width:20,height:20 }} />}
+              </button>
               <button onClick={() => navigateTo('login')} style={{ fontSize:14,fontWeight:700,color:'#fff',background:'linear-gradient(135deg,#0ea5e9,#3b82f6)',border:'none',borderRadius:999,padding:'10px 24px',cursor:'pointer',letterSpacing:'-0.01em' }}>
                 Giriş Yap
               </button>
@@ -1266,7 +1295,7 @@ export default function App() {
             {/* Steps */}
             <div style={{ position:'relative' }}>
               {/* Wavy center line */}
-              <svg viewBox="0 0 10 1400" style={{ position:'absolute',left:'50%',top:0,transform:'translateX(-50%)',height:'100%',width:60,overflow:'visible',pointerEvents:'none' }} preserveAspectRatio="none">
+              <svg className="step-line" viewBox="0 0 10 1400" style={{ position:'absolute',left:'50%',top:0,transform:'translateX(-50%)',height:'100%',width:60,overflow:'visible',pointerEvents:'none' }} preserveAspectRatio="none">
                 <path d="M5,0 C60,175 -50,350 5,525 C60,700 -50,875 5,1050 C60,1225 -50,1300 5,1400" stroke="rgba(255,255,255,.1)" strokeWidth=".4" fill="none" strokeLinecap="round"/>
               </svg>
 
@@ -1276,9 +1305,9 @@ export default function App() {
                 { side:'right', num:'03', title:'Terapistini seç', desc:'Filtrelenmiş listeden uzmanlık, ücret ve müsaitlik durumuna göre en doğru terapisti seç.' },
                 { side:'left',  num:'04', title:'Seansa katıl', desc:'Güvenli video platformunda terapistinle bağlan. Yapay zeka destekli transkript otomatik oluşturulur.' },
               ].map((s, i) => (
-                <div key={i} style={{ display:'flex',justifyContent:s.side === 'right' ? 'flex-end' : 'flex-start',marginBottom: i < 3 ? 80 : 0,position:'relative' }}>
-                  <div style={{ width:12,height:12,background:'#38bdf8',borderRadius:'50%',position:'absolute',left:'50%',top:'50%',transform:'translate(-50%,-50%)',zIndex:2,boxShadow:'0 0 0 4px rgba(56,189,248,.2)' }} />
-                  <div style={{ width:'44%',background:'rgba(255,255,255,.04)',border:'1px solid rgba(255,255,255,.07)',borderRadius:20,padding:'30px 32px',backdropFilter:'blur(8px)' }}>
+                <div key={i} className="step-row" style={{ display:'flex',justifyContent:s.side === 'right' ? 'flex-end' : 'flex-start',marginBottom: i < 3 ? 80 : 0,position:'relative' }}>
+                  <div className="step-dot" style={{ width:12,height:12,background:'#38bdf8',borderRadius:'50%',position:'absolute',left:'50%',top:'50%',transform:'translate(-50%,-50%)',zIndex:2,boxShadow:'0 0 0 4px rgba(56,189,248,.2)' }} />
+                  <div className="step-card" style={{ width:'44%',background:'rgba(255,255,255,.04)',border:'1px solid rgba(255,255,255,.07)',borderRadius:20,padding:'30px 32px',backdropFilter:'blur(8px)' }}>
                     <span style={{ fontSize:10,fontWeight:700,letterSpacing:'3px',color:'#38bdf8',display:'block',marginBottom:14,textTransform:'uppercase' }}>ADIM {s.num}</span>
                     <h3 className="fd" style={{ fontSize:26,fontWeight:600,color:'#fff',marginBottom:12,lineHeight:1.2 }}>{s.title}</h3>
                     <p style={{ fontSize:15,color:'rgba(255,255,255,.48)',lineHeight:1.7 }}>{s.desc}</p>
@@ -1303,7 +1332,7 @@ export default function App() {
               </h2>
             </div>
 
-            <div style={{ display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:14 }}>
+            <div className="feat-grid">
               {[
                 { e:'🎥', t:'Güvenli Video Seans', d:'WebRTC tabanlı, şifreli, kesintisiz video görüşme platformu.' },
                 { e:'🧠', t:'Canlı AI Transkript', d:'Konuşmalar anlık transkripsiyonla kaydedilir, terapist notları otomatik oluşturulur.' },
@@ -1328,7 +1357,7 @@ export default function App() {
 
         {/* ── İSTATİSTİKLER ── */}
         <section style={{ padding:'100px 28px' }}>
-          <div style={{ maxWidth:1160,margin:'0 auto',display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:24 }}>
+          <div className="stats-grid">
             {[
               { v:'500+', l:'Aktif Danışan' },
               { v:'12K+', l:'Tamamlanan Seans' },
@@ -2094,8 +2123,15 @@ export default function App() {
       <div className="min-h-screen bg-slate-100 text-slate-700 flex flex-col font-sans">
         <header className="px-6 py-4 flex justify-between items-center bg-white border-b border-slate-200 shadow-sm z-10">
           <div className="flex items-center gap-3">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="md:hidden p-2 -ml-2 mr-1 text-slate-500 hover:text-slate-800 transition-all"
+              aria-label="Menü"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
             <img src="/logo.png" alt="Bengisu-AI" className="h-8 w-auto object-contain" />
-            <span className="font-black text-slate-900 text-base">Bengisu-AI Klinik Konsolu</span>
+            <span className="font-black text-slate-900 text-base hidden sm:inline">Bengisu-AI Klinik Konsolu</span>
             <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
               Canlı
@@ -2106,18 +2142,27 @@ export default function App() {
           </button>
         </header>
 
-        <div className="flex-1 flex overflow-hidden">
-          <aside className="w-60 p-4 flex flex-col justify-between bg-slate-900 text-slate-300 border-r border-slate-800">
+        <div className="flex-1 flex overflow-hidden relative">
+          {sidebarOpen && (
+            <div className="fixed inset-0 bg-black/40 z-30 md:hidden" onClick={() => setSidebarOpen(false)} />
+          )}
+          <aside className={`w-60 p-4 flex flex-col justify-between bg-slate-900 text-slate-300 border-r border-slate-800 fixed md:static inset-y-0 left-0 z-40 transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0`}>
             <div className="space-y-1">
-              <span className="text-[10px] font-black uppercase tracking-widest px-3 block mb-4 text-slate-500">Menü</span>
+              <div className="flex items-center justify-between mb-2 md:hidden">
+                <span className="text-[10px] font-black uppercase tracking-widest px-3 text-slate-500">Menü</span>
+                <button onClick={() => setSidebarOpen(false)} className="p-2 text-slate-400 hover:text-white transition-all" aria-label="Kapat">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <span className="text-[10px] font-black uppercase tracking-widest px-3 mb-4 hidden md:block text-slate-500">Menü</span>
               <button
-                onClick={() => navigateTo('dashboard', 'appointments')}
+                onClick={() => { navigateTo('dashboard', 'appointments'); setSidebarOpen(false); }}
                 className={`w-full px-4 py-3 rounded-xl text-sm text-left flex items-center gap-3 transition-all ${activeTab === 'appointments' ? 'bg-indigo-600 text-white font-bold shadow-lg' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}
               >
                 <Calendar className="w-4 h-4" /> Seans Listesi
               </button>
               <button
-                onClick={() => navigateTo('dashboard', 'appointment_requests')}
+                onClick={() => { navigateTo('dashboard', 'appointment_requests'); setSidebarOpen(false); }}
                 className={`w-full px-4 py-3 rounded-xl text-sm text-left flex items-center gap-3 transition-all ${activeTab === 'appointment_requests' ? 'bg-indigo-600 text-white font-bold shadow-lg' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}
               >
                 <Users className="w-4 h-4" />
@@ -2129,20 +2174,20 @@ export default function App() {
                 )}
               </button>
               <button
-                onClick={() => navigateTo('dashboard', 'profile')}
+                onClick={() => { navigateTo('dashboard', 'profile'); setSidebarOpen(false); }}
                 className={`w-full px-4 py-3 rounded-xl text-sm text-left flex items-center gap-3 transition-all ${activeTab === 'profile' ? 'bg-indigo-600 text-white font-bold shadow-lg' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}
               >
                 <Edit3 className="w-4 h-4" /> Profilim
               </button>
               <button
-                onClick={() => { navigateTo('dashboard', 'messages'); loadMyClients(); }}
+                onClick={() => { navigateTo('dashboard', 'messages'); loadMyClients(); setSidebarOpen(false); }}
                 className={`w-full px-4 py-3 rounded-xl text-sm text-left flex items-center gap-3 transition-all ${activeTab === 'messages' ? 'bg-indigo-600 text-white font-bold shadow-lg' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}
               >
                 <MessageSquare className="w-4 h-4" /> Mesajlar
               </button>
               {isAdmin && (
                 <button
-                  onClick={() => { navigateTo('dashboard', 'admin_approvals'); loadPendingTherapists(); }}
+                  onClick={() => { navigateTo('dashboard', 'admin_approvals'); loadPendingTherapists(); setSidebarOpen(false); }}
                   className={`w-full px-4 py-3 rounded-xl text-sm text-left flex items-center gap-3 transition-all ${activeTab === 'admin_approvals' ? 'bg-indigo-600 text-white font-bold shadow-lg' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}
                 >
                   <ShieldAlert className="w-4 h-4" />
@@ -2168,7 +2213,7 @@ export default function App() {
                   <p className="text-sm text-slate-400 mt-1">Bugünkü danışanlarınız ve yaklaşan randevular</p>
                 </div>
 
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {stats.map((s, i) => (
                     <div key={i} className="bg-white border border-slate-200 rounded-2xl p-5 flex items-center gap-4 shadow-sm">
                       <div className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 ${s.color}`}>
@@ -2564,8 +2609,8 @@ export default function App() {
                   <h2 className="text-2xl font-black text-slate-900">Mesajlar</h2>
                   <p className="text-sm text-slate-400 mt-1">Danışanlarınızla yazışmalarınız</p>
                 </div>
-                <div className="grid grid-cols-3 gap-4 h-[520px]">
-                  <div className="bg-white border border-slate-200 rounded-2xl overflow-y-auto">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 h-[520px]">
+                  <div className={`${activeChatClientId ? 'hidden md:block' : ''} bg-white border border-slate-200 rounded-2xl overflow-y-auto`}>
                     {myClients.length === 0 ? (
                       <p className="p-5 text-sm text-slate-400 text-center">Henüz bir danışanınız yok.</p>
                     ) : myClients.map(c => (
@@ -2578,11 +2623,17 @@ export default function App() {
                       </button>
                     ))}
                   </div>
-                  <div className="col-span-2 bg-white border border-slate-200 rounded-2xl flex flex-col">
+                  <div className={`${!activeChatClientId ? 'hidden md:flex' : 'flex'} md:col-span-2 bg-white border border-slate-200 rounded-2xl flex-col`}>
                     {!activeChatClientId ? (
                       <div className="flex-1 flex items-center justify-center text-sm text-slate-400">Sohbet için bir danışan seç</div>
                     ) : (
                       <>
+                        <button
+                          onClick={() => setActiveChatClientId(null)}
+                          className="md:hidden flex items-center gap-1.5 text-xs font-bold text-slate-500 px-4 pt-3"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" /> Danışanlar
+                        </button>
                         <div className="flex-1 overflow-y-auto p-5 space-y-3">
                           {chatLoading ? (
                             <p className="text-center text-sm text-slate-400">Yükleniyor...</p>
@@ -2706,11 +2757,30 @@ export default function App() {
     ];
 
     return (
-      <div className="min-h-screen bg-gray-50 flex font-sans">
+      <div className="min-h-screen bg-gray-50 flex flex-col md:flex-row font-sans relative">
+        {/* MOBİL ÜST BAR */}
+        <div className="md:hidden flex items-center justify-between px-4 py-3 bg-white border-b border-gray-100">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="p-2 -ml-2 text-slate-500 hover:text-slate-800 transition-all"
+              aria-label="Menü"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <img src="/logo.png" alt="Bengisu-AI" className="h-7 w-auto object-contain" />
+            <span className="font-black text-slate-900 text-sm">Bengisu<span className="text-violet-700">-AI</span></span>
+          </div>
+        </div>
+
+        {sidebarOpen && (
+          <div className="fixed inset-0 bg-black/40 z-30 md:hidden" onClick={() => setSidebarOpen(false)} />
+        )}
+
         {/* SOL SİDEBAR */}
-        <aside className="w-56 bg-white border-r border-gray-100 flex flex-col shrink-0 min-h-screen">
+        <aside className={`w-56 bg-white border-r border-gray-100 flex flex-col shrink-0 min-h-screen fixed md:static inset-y-0 left-0 z-40 transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'} md:translate-x-0`}>
           {/* Logo */}
-          <div className="px-5 py-5 border-b border-gray-100">
+          <div className="px-5 py-5 border-b border-gray-100 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <img src="/logo.png" alt="Bengisu-AI" className="h-8 w-auto object-contain" />
               <div>
@@ -2718,6 +2788,9 @@ export default function App() {
                 <p className="text-[9px] text-slate-400 font-medium leading-none">#AnlaşılmakİyiGelecek</p>
               </div>
             </div>
+            <button onClick={() => setSidebarOpen(false)} className="md:hidden p-1.5 text-gray-400 hover:text-gray-700 transition-all" aria-label="Kapat">
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
           {/* Arama */}
@@ -2733,7 +2806,7 @@ export default function App() {
             {navItems.map(item => (
               <button
                 key={item.key}
-                onClick={() => item.key === 'appointments' ? navigateTo('therapist_list') : setClientTab(item.key)}
+                onClick={() => { item.key === 'appointments' ? navigateTo('therapist_list') : setClientTab(item.key); setSidebarOpen(false); }}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all ${
                   clientTab === item.key
                     ? 'bg-violet-50 text-violet-700'
@@ -2756,7 +2829,7 @@ export default function App() {
             {bottomNavItems.map(item => (
               <button
                 key={item.key}
-                onClick={() => setClientTab(item.key)}
+                onClick={() => { setClientTab(item.key); setSidebarOpen(false); }}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all ${
                   clientTab === item.key
                     ? 'bg-violet-50 text-violet-700'
@@ -3111,7 +3184,7 @@ export default function App() {
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">Tarih</label>
                     <input
@@ -3259,9 +3332,38 @@ export default function App() {
 
           {/* AYARLAR */}
           {clientTab === 'settings' && (
-            <div className="flex min-h-full">
-              {/* Sol ayarlar menüsü */}
-              <div className="w-52 shrink-0 border-r border-gray-100 bg-white py-6 px-3 flex flex-col">
+            <div className="flex flex-col md:flex-row min-h-full">
+              {/* Mobilde yatay kaydırılabilir çip şeridi */}
+              <div className="md:hidden flex gap-2 overflow-x-auto px-4 py-3 border-b border-gray-100 bg-white">
+                {[
+                  { key: 'profile', label: 'Profil Bilgileri', icon: User },
+                  { key: 'payment', label: 'Ödeme Hesabı', icon: DollarSign },
+                  { key: 'membership', label: 'Üyelik', icon: Award },
+                  { key: 'language', label: 'Uygulama Dili', icon: Globe },
+                  { key: 'live_support', label: 'Canlı Destek', icon: MessageSquare },
+                  { key: 'refer', label: 'Arkadaşına Öner', icon: UserPlus },
+                  { key: 'privacy', label: 'Aydınlatma Metni', icon: FileText },
+                  { key: 'terms', label: 'Kullanıcı Sözleşmesi', icon: FileText },
+                  { key: 'about', label: 'Bengisu-AI Hakkında', icon: Brain },
+                  { key: 'faq', label: 'Sıkça Sorulan Sorular', icon: MessageSquare },
+                ].map(item => (
+                  <button
+                    key={item.key}
+                    onClick={() => setSettingsTab(item.key)}
+                    className={`shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+                      settingsTab === item.key
+                        ? 'bg-violet-600 text-white'
+                        : 'bg-gray-100 text-slate-600'
+                    }`}
+                  >
+                    <item.icon className="w-3.5 h-3.5 shrink-0" />
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Sol ayarlar menüsü (masaüstü) */}
+              <div className="hidden md:flex md:flex-col w-52 shrink-0 border-r border-gray-100 bg-white py-6 px-3">
                 {[
                   {
                     group: 'Ayarlar',
@@ -3363,7 +3465,7 @@ export default function App() {
                       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                         <div className="lg:col-span-2 space-y-5">
                           <h3 className="text-sm font-black text-slate-700">Profil Bilgileri</h3>
-                          <div className="grid grid-cols-2 gap-4">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
                               <label className="text-xs text-slate-500 block mb-1.5">İsim</label>
                               <input value={clientProfileForm.first_name} onChange={e => setClientProfileForm(f => ({ ...f, first_name: e.target.value }))} className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-violet-400/20 transition-all" />
@@ -4332,14 +4434,14 @@ export default function App() {
                       <button
                         key={day.dateStr}
                         onClick={() => { setSelectedBookingDate(day.dateStr); setSelectedBookingTime(''); }}
-                        className={`flex flex-col items-center py-2 px-1 rounded-xl transition-all ${
+                        className={`flex flex-col items-center py-1.5 sm:py-2 px-0.5 sm:px-1 rounded-xl transition-all ${
                           selectedBookingDate === day.dateStr
                             ? 'bg-violet-700 text-white'
                             : 'hover:bg-gray-50 text-slate-600'
                         }`}
                       >
-                        <span className="text-[10px] font-bold">{day.dayAbbr}</span>
-                        <span className="text-sm font-black mt-0.5">{day.dayNum}</span>
+                        <span className="text-[8px] sm:text-[10px] font-bold">{day.dayAbbr}</span>
+                        <span className="text-xs sm:text-sm font-black mt-0.5">{day.dayNum}</span>
                       </button>
                     ))}
                   </div>
@@ -4582,10 +4684,10 @@ export default function App() {
   // --- SEANS ODASI HUD EKRANI ---
   if (currentPage === 'hud') {
     return (
-      <div className="min-h-screen bg-[#020617] text-slate-100 flex flex-col font-sans antialiased overflow-hidden select-none relative">
+      <div className="min-h-screen bg-[#020617] text-slate-100 flex flex-col font-sans antialiased overflow-y-auto lg:overflow-hidden select-none relative">
         <div className="absolute inset-0 bg-[linear-gradient(to_right,#0f172a_1px,transparent_1px),linear-gradient(to_bottom,#0f172a_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] pointer-events-none opacity-40"></div>
 
-        <div className="border-b border-slate-800/80 px-6 py-3.5 flex justify-between items-center bg-slate-900/40 backdrop-blur-md z-10 relative">
+        <div className="border-b border-slate-800/80 px-6 py-3.5 flex flex-wrap justify-between items-center gap-3 bg-slate-900/40 backdrop-blur-md z-10 relative">
           <div className="flex items-center gap-4">
             <button
               onClick={() => navigateTo(userRole === 'therapist' ? 'dashboard' : 'client_dashboard')}
@@ -4620,8 +4722,8 @@ export default function App() {
           )}
         </div>
 
-        <div className="flex-1 grid grid-cols-12 gap-5 p-5 overflow-hidden relative z-10">
-          <div className={`flex flex-col gap-4 overflow-hidden min-w-0 relative ${userRole === 'therapist' ? 'col-span-8' : 'col-span-12'}`}>
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 p-5 overflow-y-auto lg:overflow-hidden relative z-10">
+          <div className={`flex flex-col gap-4 lg:overflow-hidden min-w-0 relative ${userRole === 'therapist' ? 'lg:col-span-8' : 'lg:col-span-12'}`}>
             {cameraError && (
               <div className="p-4 bg-rose-950/50 border border-rose-900 text-rose-400 text-xs font-bold rounded-2xl flex items-center gap-2 backdrop-blur-md">
                 <ShieldAlert className="w-4 h-4 shrink-0 text-rose-500" />
@@ -4634,9 +4736,9 @@ export default function App() {
               <div className="absolute bottom-5 left-5 bg-slate-950/80 backdrop-blur-md border border-slate-800 px-4 py-2 rounded-xl text-xs font-black tracking-wide shadow-xl">
                 {userRole === 'therapist' ? 'Danışan: Canan Öz (Canlı Akış)' : `${therapistProfile.title} (Canlı)`}
               </div>
-              <div className="absolute top-5 right-5 w-56 h-40 rounded-2xl overflow-hidden border-2 border-indigo-500 shadow-[0_0_15px_rgba(99,102,241,0.3)] bg-slate-950">
+              <div className="absolute top-3 right-3 w-24 h-16 lg:top-5 lg:right-5 lg:w-56 lg:h-40 rounded-2xl overflow-hidden border-2 border-indigo-500 shadow-[0_0_15px_rgba(99,102,241,0.3)] bg-slate-950">
                 <video ref={pipVideoRef} autoPlay playsInline muted className="w-full h-full object-cover transform -scale-x-100" />
-                <div className="absolute bottom-2 left-2 bg-slate-950/80 border border-slate-800 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider">Siz</div>
+                <div className="absolute bottom-2 left-2 bg-slate-950/80 border border-slate-800 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider hidden lg:block">Siz</div>
               </div>
             </div>
 
@@ -4660,7 +4762,7 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-3 gap-4 h-28">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:h-28">
                     {dsmSemptomlar.map(s => (
                       <div key={s.id} className="p-4 bg-slate-900/60 border border-slate-800/80 rounded-2xl flex flex-col justify-between shadow-xl backdrop-blur-sm">
                         <span className="text-[10px] font-black tracking-widest uppercase text-slate-400 truncate">{s.ad}</span>
@@ -4678,7 +4780,7 @@ export default function App() {
             ) : (
               <div className="bg-slate-900/60 border border-slate-800 p-5 rounded-2xl h-36 flex flex-col justify-between backdrop-blur-sm">
                 <span className="text-xs font-black uppercase tracking-widest text-indigo-400">Seans İçi Aktif BDT Ödevlerim</span>
-                <div className="grid grid-cols-2 gap-4 mt-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2">
                   {clientHomework.map(hw => (
                     <div key={hw.id} className="p-3 border rounded-xl text-xs bg-slate-950/90 border-slate-800 text-slate-300 font-medium truncate flex items-center gap-2">
                       <div className={`w-2 h-2 rounded-full shrink-0 ${hw.done ? 'bg-emerald-400' : 'bg-indigo-400 animate-pulse'}`}></div>
@@ -4691,8 +4793,8 @@ export default function App() {
           </div>
 
           {userRole === 'therapist' && (
-            <div className="col-span-4 flex flex-col gap-4 overflow-hidden min-w-0">
-              <div className="flex-1 bg-slate-900/60 border border-slate-800/80 rounded-[24px] p-5 flex flex-col overflow-hidden backdrop-blur-sm shadow-xl">
+            <div className="lg:col-span-4 flex flex-col gap-4 lg:overflow-hidden min-w-0">
+              <div className="max-h-72 lg:max-h-none lg:flex-1 bg-slate-900/60 border border-slate-800/80 rounded-[24px] p-5 flex flex-col lg:overflow-hidden backdrop-blur-sm shadow-xl">
                 <span className="text-[10px] font-black tracking-widest uppercase text-indigo-400 mb-3 block">Canlı Transkript</span>
                 <div className="flex-1 overflow-y-auto space-y-3 pr-1 text-xs">
                   {transcripts.map(t => (
