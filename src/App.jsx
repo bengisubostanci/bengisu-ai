@@ -1220,6 +1220,9 @@ export default function App() {
               <button className="nav-hamburger" onClick={() => setHomeMobileMenuOpen(v => !v)} aria-label="Menü">
                 {homeMobileMenuOpen ? <X style={{ width:20,height:20 }} /> : <Menu style={{ width:20,height:20 }} />}
               </button>
+              <button onClick={() => navigateTo('register')} className="nav-link" style={{ fontSize:14 }}>
+                Kayıt Ol
+              </button>
               <button onClick={() => navigateTo('login')} style={{ fontSize:14,fontWeight:700,color:'#fff',background:'linear-gradient(135deg,#0ea5e9,#3b82f6)',border:'none',borderRadius:999,padding:'10px 24px',cursor:'pointer',letterSpacing:'-0.01em' }}>
                 Giriş Yap
               </button>
