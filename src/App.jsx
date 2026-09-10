@@ -628,6 +628,15 @@ export default function App() {
       room.on(RoomEvent.TrackSubscribed, (track) => {
         if (track.kind === Track.Kind.Video && mainVideoRef.current) {
           track.attach(mainVideoRef.current);
+        } else if (track.kind === Track.Kind.Audio) {
+          const audioEl = track.attach();
+          audioEl.autoplay = true;
+          document.body.appendChild(audioEl);
+        }
+      });
+      room.on(RoomEvent.TrackUnsubscribed, (track) => {
+        if (track.kind === Track.Kind.Audio) {
+          track.detach().forEach(el => el.remove());
         }
       });
       room.on(RoomEvent.LocalTrackPublished, (publication) => {
