@@ -2557,7 +2557,7 @@ export default function App() {
                               <div key={day.key} className="flex items-start gap-3 py-1.5">
                                 <span className="text-xs font-bold text-slate-500 w-20 shrink-0 pt-1.5">{day.label}</span>
                                 <div className="flex flex-wrap gap-1.5">
-                                  {['10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00','20:00','21:00','22:00'].map(time => (
+                                  {['10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00','20:00','21:00','22:00','23:00'].map(time => (
                                     <button
                                       key={time}
                                       type="button"
@@ -4233,7 +4233,7 @@ export default function App() {
       return days;
     };
     const weekDays = getWeekDays();
-    const allTimeSlots = ['10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00','20:00','21:00','22:00'];
+    const allTimeSlots = ['10:00','11:00','12:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00','20:00','21:00','22:00','23:00'];
     const dayKeys = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
     const getAvailable = (dateStr) => {
       if (!dateStr) return [];
