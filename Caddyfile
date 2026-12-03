@@ -1,0 +1,26 @@
+{
+	auto_https off
+	admin off
+}
+
+:{$PORT:8080} {
+	root * /srv
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Frame-Options "SAMEORIGIN"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy "default-src 'self'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://klpcjmwioilodvqxtvxr.supabase.co https://*.googleusercontent.com; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://klpcjmwioilodvqxtvxr.supabase.co wss://klpcjmwioilodvqxtvxr.supabase.co https://api.stripe.com wss://*.livekit.cloud https://*.livekit.cloud; frame-src https://js.stripe.com https://hooks.stripe.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';"
+	}
+
+	@static path_regexp \.(css|js|svg|png|jpg|jpeg|gif|ico|woff2?)$
+	header @static Cache-Control "public, max-age=2592000, immutable"
+
+	@dynamic not path_regexp \.(css|js|svg|png|jpg|jpeg|gif|ico|woff2?)$
+	header @dynamic Cache-Control "no-cache"
+
+	try_files {path} /index.html
+	file_server
+}

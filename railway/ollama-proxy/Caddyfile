@@ -1,0 +1,16 @@
+{
+	auto_https off
+	admin off
+}
+
+:{$PORT:8080} {
+	basic_auth {
+		{$OLLAMA_PROXY_USER:bengisuai-app} {$OLLAMA_PROXY_PASSWORD_HASH}
+	}
+
+	reverse_proxy {$OLLAMA_UPSTREAM:ollama.railway.internal:11434} {
+		transport http {
+			read_timeout 300s
+		}
+	}
+}

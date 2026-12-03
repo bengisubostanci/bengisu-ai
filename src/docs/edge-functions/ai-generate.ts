@@ -8,7 +8,9 @@
 // sunucudaki yerel Ollama'ya (Qwen2.5 1.5B) düşer.
 //
 // Kurulum — Supabase Dashboard → Edge Functions → Secrets:
-//   OLLAMA_PROXY_PASSWORD = <sunucuda /root/.ollama_proxy_credentials içindeki şifre>
+//   OLLAMA_PROXY_PASSWORD = <Ollama proxy şifresi (Railway'deki ollama-proxy servisindeki OLLAMA_PROXY_PASSWORD ile aynı)>
+//   OLLAMA_PROXY_URL = <Ollama proxy'nin tam adresi, örn. https://<domain>/api/generate>
+//     (tanımlı değilse eski Hetzner adresine düşer — Railway'e geçince ayarla)
 //   OPENROUTER_API_KEY = <OpenRouter API anahtarın>
 //
 // Not: OpenRouter'ın ücretsiz model isimleri zaman zaman değişebilir/
@@ -20,7 +22,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const OLLAMA_PROXY_URL = "https://bengisuai.com/ollama-api/api/generate";
+const OLLAMA_PROXY_URL = Deno.env.get("OLLAMA_PROXY_URL") ?? "https://bengisuai.com/ollama-api/api/generate";
 const OPENROUTER_FREE_MODELS = [
   "minimax/minimax-m2.7:free",
   "nvidia/nemotron-3-super-120b-a12b:free",
